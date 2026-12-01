@@ -690,7 +690,7 @@ export class Simulation {
     this.orbitLine.visible = overview && $('orbitPath').checked;
     this.sunArrow.visible = overview && $('sunVector').checked;
     this.localSunArrow.visible =
-      !overview && !this.stationArms?.active && $('sunVector').checked && !!q;
+      !overview && !this.stationArms?.active && !this.eva?.active && $('sunVector').checked && !!q;
     const bounds = overview
       ? [
           { center: [0, 0, 0], radius: EARTH_EFFECTS_RADIUS },
@@ -723,7 +723,7 @@ export class Simulation {
     this.spaceCamera.near = clipping.near;
     this.spaceCamera.far = clipping.far;
     this.spaceCamera.updateProjectionMatrix();
-    this.renderOrbitalSky(q, this.spaceCamera, !!this.stationArms?.active);
+    this.renderOrbitalSky(q, this.spaceCamera, !!(this.stationArms?.active || this.eva?.active));
     if (!overview) {
       this.shadowCache.update();
       renderer.autoClear = false;

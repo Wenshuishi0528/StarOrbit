@@ -27,12 +27,15 @@ const reasons = {
   'separate-first': '请先在「双臂组合」完成分离或归还转接件。',
   'home-route-missing': '初始支座或返回路径在当前组合中不可用。',
   'support-removed': '原支撑舱已拆除，机械臂已回到本舱停泊位。',
+  'layout-updated': '舱外工位已更新，旧作业路线已清除，机械臂已按新基座恢复。',
   'carrier-unavailable': '归还小臂需要原大臂。请先让它回到运输时的基座，并释放自由端。',
   'already-combined': '这台机械臂已经接入组合。',
   'not-combined': '转接件已在悬挂架上。',
   'no-overlap': '两臂工作空间没有交集，请先换到较近的基座。',
   'rendezvous-blocked': '两臂无法沿当前路径会合，请调整姿态或基座。',
   'not-aligned': '接口尚未对准，已停止交接。',
+  'outside-capture-window': '继续驾驶，让横偏、轴向距离和两个角度进入允许范围。',
+  centering: '正在对中接口。',
   approaching: '正在接近目标接口。',
   returning: '正在沿支撑路径返回。',
   'returning-partner': '正在将小臂送回支撑点。',
@@ -53,7 +56,8 @@ function setOptions(select, options, preferred) {
 
 export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
   let id = '',
-    mode = 'surface',
+    surfaceArm = '',
+    mode = 'drive',
     catalog = [],
     pins = [];
   const targets = new Map(),
@@ -62,7 +66,8 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
   function change(arm, job) {
     id = arm;
     mode = job;
-    catalog = operations.sites(id);
+    surfaceArm = mode === 'surface' ? operations.tool(id)?.armId || id : id;
+    catalog = operations.sites(surfaceArm);
     labels.clear();
     for (const site of catalog) {
       const place = rigs.get(site.moduleId)?.type === 'WT' ? '问天气闸舱' : '天和小柱段';
@@ -71,30 +76,28 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
         ['home', 'park'].includes(site.kind) ? t(place) + ' · ' + t(site.label) : t(site.label)
       );
     }
+    const compatible = rigs.get(surfaceArm)?.type === 'TH' ? 'large' : 'small';
+    const listed =
+      mode === 'surface' && !inputs.armAllSites.checked
+        ? catalog.filter((site) => site.family === compatible)
+        : catalog;
     const groups = new Map();
-    for (const site of catalog) {
+    for (const site of listed) {
       if (!groups.has(site.moduleId)) {
         const group = document.createElement('optgroup');
         group.label = instanceName(site.moduleId);
         groups.set(site.moduleId, group);
       }
       const family = t(site.family === 'large' ? '大臂接口' : '小臂接口');
-      groups.get(site.moduleId).append(new Option(labels.get(site.id) + ' · ' + family, site.id));
+      const name = labels.get(site.id);
+      groups
+        .get(site.moduleId)
+        .append(
+          new Option(/(?:大|小)臂适配器$/.test(site.label) ? name : name + ' · ' + family, site.id)
+        );
     }
-    const state = operations.state(id);
-    const compatible = rigs.get(id)?.type === 'TH' ? 'large' : 'small';
-    const previous = targets.get(id);
-    const preferred = rigs.get(id)?.type === 'TH' ? 'TH_NODE' : 'WT_AFT';
-    const first =
-      catalog.find(
-        (site) => site.id === id + ':' + preferred && operations.inspect(id, site.id).ok
-      ) ||
-      catalog.find(
-        (site) =>
-          site.kind === 'grapple' &&
-          site.family === compatible &&
-          operations.inspect(id, site.id).ok
-      );
+    const state = operations.state(surfaceArm);
+    const previous = targets.get(surfaceArm);
     if (mode === 'pair') {
       const peers = [...rigs].filter(
         ([other, rig]) => other !== id && rig.type !== rigs.get(id)?.type
@@ -105,27 +108,41 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
         state.partner || partners.get(id)
       );
       partners.set(id, inputs.armSite.value);
-    } else {
-      setOptions(inputs.armSite, [...groups.values()], previous || first?.id || state.base);
-      targets.set(id, inputs.armSite.value);
+    } else if (mode === 'surface') {
+      const candidates = catalog.filter(
+        (site) => site.kind === 'grapple' && site.family === compatible
+      );
+      const reachable = candidates.filter((site) => operations.inspect(surfaceArm, site.id).ok);
+      const initialTarget = rigs.get(surfaceArm)?.type === 'TH' ? 'TH_RESOURCE' : 'WT_AFT';
+      const first =
+        (state.atHome && reachable.find((site) => site.id === surfaceArm + ':' + initialTarget)) ||
+        reachable.find((site) => site.moduleId === surfaceArm) ||
+        reachable[0];
+      const known = listed.some((site) => site.id === previous);
+      setOptions(
+        inputs.armSite,
+        [...groups.values()],
+        (known && previous) || first?.id || state.base
+      );
+      targets.set(surfaceArm, inputs.armSite.value);
     }
     const buttons = inputs.armModeSurface.parentElement.querySelectorAll('button');
     for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     inputs.armCargoJob.hidden = mode !== 'payload';
-    inputs.armFieldOps.hidden = mode === 'payload';
+    inputs.armFieldOps.hidden = mode !== 'surface' && mode !== 'pair';
     inputs.armReset.hidden = mode !== 'payload';
     inputs.armSiteView.hidden = mode !== 'surface';
+    inputs.armSiteFilter.hidden = mode !== 'surface';
     inputs.armInstalled.hidden = mode !== 'payload';
     inputs.armFieldTitle.textContent = t(mode === 'pair' ? '组合臂转接件' : '舱面接合');
     inputs.armSiteLabel.textContent = t(mode === 'pair' ? '配合机械臂' : '目标抓点');
-    inputs.armSiteLabel.title =
-      mode === 'surface' ? t('接口按公开规格建模，具体点位为教学布设。') : '';
+    inputs.armSiteLabel.title = mode === 'surface' ? t('点位依据见「技术资料」。') : '';
     inputs.armSite.title = inputs.armSiteLabel.title;
     const markerGroup = inputs.armSiteMarkers;
     markerGroup.replaceChildren();
     pins = [];
     if (mode === 'surface') {
-      for (const site of catalog) {
+      for (const site of listed) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'arm-site-pin';
@@ -150,12 +167,12 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
   }
   function select() {
     if (mode === 'pair') partners.set(id, inputs.armSite.value);
-    else targets.set(id, inputs.armSite.value);
+    else if (mode === 'surface') targets.set(surfaceArm, inputs.armSite.value);
     for (const { button, site } of pins)
-      button.setAttribute('aria-pressed', String(site.id === targets.get(id)));
+      button.setAttribute('aria-pressed', String(site.id === targets.get(surfaceArm)));
   }
   function target() {
-    return catalog.find((site) => site.id === targets.get(id));
+    return catalog.find((site) => site.id === targets.get(surfaceArm));
   }
   function pairId() {
     return rigs.get(id)?.type === 'TH' ? id : partners.get(id);
@@ -172,41 +189,45 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
       const handingOff = mounted && !!operations.state(pair.partner).contact;
       return {
         primary: {
-          verb: mounted ? 'separate' : 'combine',
+          verb: mounted ? 'separate' : 'assemble',
           label: handingOff
             ? '将小臂留在此抓点'
             : mounted
               ? '分离并泊回小臂'
               : carrying
                 ? '接合小臂'
-                : '取组合转接件',
+                : '自动连接双臂',
           id: largeId,
           target: peer(),
         },
         secondary: carrying
           ? { verb: 'separate', label: '归还转接件', id: largeId, target: peer() }
           : null,
+        step:
+          mounted || carrying
+            ? null
+            : { verb: 'combine', label: '取组合转接件', id: largeId, target: peer() },
         hint: handingOff
           ? '小臂已抓牢舱面。可以分离大臂，让小臂留在此处工作。'
           : mounted
-            ? '两臂已经级联。切换所选臂可调节相应的七个关节。'
+            ? '分离前，小臂会先重新取得舱面支撑。'
             : carrying
               ? '大臂已持转接件。接合小臂后，大臂运动会带动小臂。'
-              : '先从悬挂架取下转接件，再让小臂抓住另一侧。',
+              : '大臂先取转接件，再与小臂对接。锁紧后小臂离座。',
         reason: !largeId || !peer() ? 'small-required' : null,
       };
     }
     const selected = target();
-    const attachedSmall = state.combined && rigs.get(id)?.type === 'WT';
-    const occupied = (state.combined || state.coupler === 'large') && rigs.get(id)?.type === 'TH';
+    const attachedSmall = state.combined && rigs.get(surfaceArm)?.type === 'WT';
+    const occupied = state.coupler === 'large' && rigs.get(surfaceArm)?.type === 'TH';
     return {
       primary:
         state.contact && attachedSmall
-          ? { verb: 'separate', label: '将小臂留在此抓点', id: state.partner, target: id }
+          ? { verb: 'separate', label: '将小臂留在此抓点', id: state.partner, target: surfaceArm }
           : state.contact
-            ? { verb: 'step', label: '换用抓点作基座', id, target: state.contact }
-            : { verb: 'grapple', label: '接近并抓住', id, target: selected?.id },
-      secondary: state.contact ? { verb: 'release', label: '松开自由端', id } : null,
+            ? { verb: 'step', label: '换用抓点作基座', id: surfaceArm, target: state.contact }
+            : { verb: 'grapple', label: '接近并抓住', id: surfaceArm, target: selected?.id },
+      secondary: state.contact ? { verb: 'release', label: '松开自由端', id: surfaceArm } : null,
       hint:
         state.contact && attachedSmall
           ? '小臂已抓牢舱面。可以分离大臂，让小臂留在此处工作。'
@@ -233,30 +254,46 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
                 : '腕端'
         )
     );
-    if (mode === 'payload') return {};
-    const job = commands(state);
+    if (mode !== 'surface' && mode !== 'pair') return {};
+    const active = surfaceArm === id ? state : operations.state(surfaceArm);
+    const job = commands(active);
     const reach =
-      mode === 'surface' && !state.contact && target() ? operations.inspect(id, target().id) : null;
+      mode === 'surface' && !active.contact && target()
+        ? operations.inspect(surfaceArm, target().id)
+        : null;
     const reason = job.reason || (reach?.ok === false ? reach.reason : null);
-    put(inputs.armFieldHint, t(job.hint));
+    const via = reach?.walkVia?.map(stationName).filter(Boolean);
+    put(
+      inputs.armFieldHint,
+      via?.length
+        ? t('自动作业将途经{sites}换基，再接近目标。', { sites: via.join(' → ') })
+        : t(job.hint)
+    );
     put(inputs.armFieldAction, t(job.primary.label));
     inputs.armFieldAction.disabled = locked || !!reason;
     inputs.armFieldRelease.hidden = !job.secondary;
     inputs.armFieldRelease.disabled = locked;
     if (job.secondary) put(inputs.armFieldRelease, t(job.secondary.label));
     inputs.armSite.disabled = locked || (mode === 'pair' && !!state.combined);
+    inputs.armAllSites.disabled = locked;
+    inputs.armPairSteps.hidden = !job.step;
+    if (job.step) {
+      put(inputs.armPairStep, t(job.step.label));
+      inputs.armPairStep.disabled = locked || !!reason;
+    }
     return {
       reason,
       metrics:
         mode === 'surface' && target()
-          ? operations.metrics(id, target().id)
+          ? operations.metrics(surfaceArm, target().id)
           : mode === 'pair'
             ? operations.pairMetrics(pairId(), peer())
             : null,
     };
   }
-  function command(secondary) {
-    const action = commands(operations.state(id))[secondary ? 'secondary' : 'primary'];
+  function command(which = 'primary') {
+    if (mode !== 'surface' && mode !== 'pair') return { ok: false, reason: 'no-site' };
+    const action = commands(operations.state(surfaceArm))[which];
     if (!action?.id) return { ok: false, reason: mode === 'pair' ? 'small-required' : 'no-site' };
     return operations.command(action.id, action.verb, action.target);
   }
@@ -276,6 +313,9 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
     },
     get catalog() {
       return catalog;
+    },
+    get surfaceArm() {
+      return surfaceArm;
     },
   };
 }

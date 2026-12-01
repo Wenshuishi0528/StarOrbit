@@ -120,6 +120,8 @@ export function installCameraFocus(sim) {
       event.button !== 0 ||
       sim.view === 'orbit' ||
       sim.stationArms?.active ||
+      sim.eva?.active ||
+      sim.stationTransposition?.active ||
       sim.freeFlight?.active ||
       sim.flightLab?.active ||
       sim.sceneBusy

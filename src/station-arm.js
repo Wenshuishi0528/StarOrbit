@@ -1,10 +1,18 @@
 import { Box3, DirectionalLight, MathUtils, Quaternion, Raycaster, Vector3 } from 'three';
 import { onLanguageChange, t } from './i18n.js';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
-import { ARM_MEMORY_KEY } from './station-arm-launcher.js';
+import { ARM_MEMORY_KEY, readArmMemory } from './station-arm-launcher.js';
+import { relocateArmMemory } from './station-arm-relocation.js';
 import { jointIndicator } from './station-arm-hardware.js';
 import { connectArmKeys } from './station-arm-keys.js';
+import {
+  advanceCameraGuide,
+  chooseCameraDestination,
+  readCameraGuide,
+} from './station-arm-camera-guide.js';
+import { createArmCapturePanel } from './station-arm-capture-panel.js';
 import { createStationArmOperations } from './station-arm-operations.js';
+import { armReferenceBasis, renderArmReference } from './station-arm-reference.js';
 import { createArmWorkpanel, reasonText } from './station-arm-workpanel.js';
 import {
   createArmExercise,
@@ -15,6 +23,29 @@ import {
 
 const titles = { TH: '天和大机械臂', WT: '问天小机械臂' };
 const siteNames = { rack: '相机货架', A: '安装座 A', B: '安装座 B' };
+const cameraActions = {
+  enable: '开始搬运',
+  'return-base': '返回相机工位',
+  unberth: '解锁停泊端',
+  'align-source': '对准相机',
+  'pick-up': '抓起相机',
+  'align-destination': '对准安装座',
+  install: '锁紧并放下相机',
+  working: '动作进行中',
+  paused: '运动已暂停。',
+  complete: '查看舱外相机',
+  unavailable: '当前构型无法执行此动作。',
+};
+const cameraHints = {
+  enable: '选好目的地后开始。相机和练习支架会随任务显示。',
+  'return-base': '相机工装位于初始工位。返回初始停泊位后可搬运。',
+  unberth: '先释放停泊端，另一端继续支撑机械臂。',
+  'align-source': '将自由端移到相机接口。',
+  'pick-up': '接口已就位，可以收紧抓手。',
+  'align-destination': '将手中的相机移到所选安装座。',
+  install: '相机已就位。锁紧安装座后，机械臂会松开抓手。',
+  complete: '相机已锁定。可查看画面，或更换目的地继续搬运。',
+};
 const jointNames = [
   '肩部回转',
   '肩部偏航',
@@ -98,9 +129,14 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     markerPosition = new Vector3(),
     markerDirection = new Vector3();
   markerRay.firstHitOnly = true;
-  let saved = {},
-    task,
+  const saved = readArmMemory();
+  const resumeAfterWings = document.createElement('button');
+  resumeAfterWings.id = 'armResumeAfterWings';
+  resumeAfterWings.type = 'button';
+  let blockedWing = null;
+  let task,
     selected = '',
+    driveGroup = 'both',
     joint = 0,
     view = 'external',
     motion = null,
@@ -116,10 +152,6 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     notice = '',
     noticeParams = {},
     noticeError = false;
-  try {
-    saved = JSON.parse(localStorage.getItem(ARM_MEMORY_KEY)) || {};
-  } catch {}
-  if (typeof saved !== 'object' || Array.isArray(saved)) saved = {};
   const operations = createStationArmOperations({
     groups,
     rigs,
@@ -130,6 +162,9 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   let returning = ['park', 'park-all'].includes(storedJob?.verb) || !!storedJob?.parkRequest;
   if (returning) returningChanged(true);
   const work = createArmWorkpanel(inputs, operations, rigs, (id) => sim.api.instanceName(id));
+  const capture = createArmCapturePanel(inputs, operations, saved, save, result, {
+    obstacles: () => sim.tracker.meshes,
+  });
   const jointButtons = jointNames.map((key, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -156,6 +191,44 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     try {
       localStorage.setItem(ARM_MEMORY_KEY, JSON.stringify(saved));
     } catch {}
+  }
+  function relocateInstance(from, to, apply) {
+    save();
+    const original = { ...saved },
+      previous = selected;
+    const next = relocateArmMemory(
+      original,
+      from,
+      to,
+      exercises.get(from)?.snapshot() || original[from]
+    );
+    function replaceMemory(value) {
+      for (const key of Object.keys(saved)) delete saved[key];
+      Object.assign(saved, value);
+    }
+    replaceMemory(next);
+    let applied = false;
+    try {
+      operations.prepareRelocation(to);
+      const result = apply();
+      applied = result !== false && result?.ok !== false;
+      if (applied) {
+        if (selected === from) {
+          selected = to;
+          task = exercises.get(to) || null;
+        }
+        save();
+      }
+      return applied;
+    } finally {
+      if (!applied) {
+        replaceMemory(original);
+        selected = previous;
+        try {
+          localStorage.setItem(ARM_MEMORY_KEY, JSON.stringify(original));
+        } catch {}
+      }
+    }
   }
   function rebuild() {
     let removed = false;
@@ -195,15 +268,25 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     }
     return exercises.get(id);
   }
-  function choose(id) {
+  function choose(id, group) {
     if (!rigs.has(id)) return false;
+    const state = operations.state(id);
+    const samePair = active && state.combined && (selected === id || selected === state.partner);
+    const previousView = view;
+    capture.clear();
     keys.release();
     afterRelease = null;
-    if (task) {
-      if (!task.rig.terminal) task.updateGrip(1);
-      save();
-    }
+    if (task) save();
     if (selected && selected !== id) setTraining(selected, false);
+    driveGroup =
+      group ||
+      (samePair && selected !== id
+        ? rigs.get(id).type === 'TH'
+          ? 'large'
+          : 'small'
+        : state.combined
+          ? driveGroup
+          : 'both');
     selected = id;
     task = exercise(id);
     joint = 0;
@@ -211,13 +294,12 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     notice = '';
     outdoor = null;
     inputs.armSelect.value = id;
-    const state = operations.state(id);
     work.change(
       id,
-      work.mode === 'payload' && state.cameraAvailable === false ? 'surface' : work.mode
+      work.mode === 'payload' && state.cameraAvailable === false ? 'drive' : work.mode
     );
-    setView('external', true);
-    indicateJoint(ring, task.rig.joints[joint], task.rig.type);
+    setView(samePair && previousView !== 'installed' ? previousView : 'external', true);
+    if (view === 'external') indicateJoint(ring, task.rig.joints[joint], task.rig.type);
     refresh();
     return true;
   }
@@ -225,7 +307,13 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     return work.mode === 'payload' && operations.training(selected);
   }
   function frame() {
-    const pair = work.mode === 'pair' ? [work.pairId(), work.peer()] : [];
+    const arm = operations.state(selected);
+    const pair =
+      work.mode === 'pair'
+        ? [work.pairId(), work.peer()]
+        : arm.combined
+          ? [selected, arm.partner]
+          : [];
     const root = (rigs.get(pair[0]) || task.rig).root;
     const direction = outside.clone().applyQuaternion(root.getWorldQuaternion(tempQ));
     const right = new Vector3(0, 1, 0).applyQuaternion(tempQ).cross(direction).normalize();
@@ -516,11 +604,16 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
       marker.hidden = true;
       return;
     }
-    const target = training()
-      ? task.opticalTarget()
-      : work.mode === 'surface'
-        ? work.target()?.object
-        : null;
+    const manualTarget = view === 'wrist' ? capture.activeSite : null;
+    const target = manualTarget
+      ? manualTarget.kind === 'camera'
+        ? task.opticalTarget()
+        : manualTarget.object
+      : training()
+        ? task.opticalTarget()
+        : work.mode === 'surface'
+          ? work.target()?.object
+          : null;
     if (!target) {
       marker.hidden = true;
       return;
@@ -537,13 +630,18 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
       marker.style.top = top + '%';
       assignText(
         marker.lastElementChild,
-        work.mode === 'surface'
-          ? t(work.target().label)
-          : t(view === 'wrist' ? '对准标靶' : siteNames[task.targetKey()])
+        manualTarget
+          ? manualTarget.kind === 'camera'
+            ? t('对准标靶')
+            : t(manualTarget.label)
+          : work.mode === 'surface'
+            ? t(work.target().label)
+            : t(view === 'wrist' ? '对准标靶' : siteNames[task.targetKey()])
       );
     }
   }
-  function show(key = '', error = false, params = {}) {
+  function show(key = '', error = false, params = {}, wing = null) {
+    blockedWing = wing;
     notice = key;
     noticeParams = params;
     noticeError = error;
@@ -570,10 +668,15 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
         .map((node) => /^StationArmFixture_(rack|A|B)$/.exec(node.name)?.[1])
         .find(Boolean);
       if (wing)
-        show('受到{module}的{wing}阻挡。退出作业，在「太阳翼控制」调整翼板后重试。', true, {
-          module,
-          wing: t(wing),
-        });
+        show(
+          '受到{module}的{wing}阻挡。调整翼角后可重新尝试。',
+          true,
+          {
+            module,
+            wing: t(wing),
+          },
+          { id, right: wing === '右翼板' }
+        );
       else if ([...ancestors].some((node) => node.name === 'CSS_COUPLER_RACK'))
         show('转接件悬挂架挡住了当前路径。请调整姿态后重试。', true);
       else if (fixture)
@@ -589,7 +692,11 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     show('接近舱体或太阳翼，运动已停止。', true);
   }
   function refresh() {
+    if (view === 'installed' && task.payloadAt === 'held') setView('wrist');
+    if (work.mode === 'surface' && operations.tool(selected).armId !== work.surfaceArm)
+      work.change(selected, work.mode);
     for (const el of dialog.querySelectorAll('[data-copy]')) assignText(el, t(el.dataset.copy));
+    keys.refreshPad();
     for (const el of dialog.querySelectorAll('[data-label]'))
       el.setAttribute('aria-label', t(el.dataset.label));
     dialog.querySelector('.arm-view-actions').setAttribute('aria-label', t('视角选择'));
@@ -650,6 +757,8 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     dialog.dataset.arm = selected;
     dialog.dataset.job = work.mode;
     dialog.dataset.payload = task.payloadAt;
+    const tool = operations.tool(selected);
+    capture.refresh(selected, rigs.get(tool.armId).type, (id) => sim.api.instanceName(id));
     updateReadings();
   }
   function updateReadings() {
@@ -658,10 +767,42 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     const transferring = !!task.transferPhase;
     const moving = !!motion || !!state.busy || transferring;
     const locked = paused || moving;
+    capture.read(locked);
+    const tool = operations.tool(selected);
+    if (work.mode === 'payload' && !inputs.armCargoManual.open) {
+      const guide = readCameraGuide(guideContext(state, tool));
+      inputs.armCameraGuide.dataset.phase = guide.phase;
+      assignText(inputs.armGuideSource, t(siteNames[guide.source] || '机械臂末端'));
+      if (inputs.armGuideTo.value !== guide.destination)
+        inputs.armGuideTo.value = guide.destination;
+      inputs.armGuideTo.disabled = !guide.canChooseDestination;
+      assignText(inputs.armGuideHint, t(cameraHints[guide.phase] || ''));
+      assignText(
+        inputs.armGuideNext,
+        t(
+          guide.phase === 'complete' && view === 'installed'
+            ? '外部视角'
+            : cameraActions[guide.phase]
+        )
+      );
+      inputs.armGuideNext.disabled = !guide.action && guide.phase !== 'complete';
+    }
+    inputs.armGroup.hidden = !state.combined;
+    inputs.armGroupWrist.hidden = view === 'wrist';
+    inputs.armGroupWrist.disabled = locked;
+    for (const button of inputs.armGroups.children) {
+      button.setAttribute('aria-pressed', String(button.dataset.driveGroup === driveGroup));
+      button.disabled = locked;
+    }
+    inputs.armManual.hidden = work.mode !== 'drive' || view === 'wrist' || state.combined;
+    inputs.armDriveStart.disabled = locked;
+    assignText(inputs.armDriveStart, t(tool?.needsDeploy ? '展开并驾驶' : '进入腕端驾驶'));
+    dialog.dataset.driveGroup = state.combined ? driveGroup : '';
     const field = work.read(state, locked);
     const cargo = training();
     const measurement = cargo ? task.metrics() : field.metrics;
     const { metres, degrees, aligned, seated } = measurement || {};
+    inputs.armMetrics.hidden = !measurement;
     inputs.armContact.hidden = view !== 'wrist' || !(seated ?? aligned);
     assignText(
       inputs.armDistance,
@@ -695,7 +836,6 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     inputs.armAlign.disabled =
       paused || !!state.busy || transferring || state.cameraAvailable === false;
     if (view === 'wrist') {
-      const tool = operations.tool(selected);
       inputs.armDeploy.hidden = !tool?.needsDeploy;
       inputs.armDeploy.disabled = locked;
       const blocked = locked || tool?.needsDeploy || !tool?.canMove;
@@ -715,7 +855,9 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     const status = cargo
       ? state.cameraAvailable === false
         ? '相机工装位于初始工位。返回初始停泊位后可搬运。'
-        : alignment
+        : !inputs.armCargoManual.open && inputs.armCameraGuide.dataset.phase === 'complete'
+          ? '相机已锁定。可切换到舱外相机查看。'
+          : alignment
       : reasonText(field.reason) ||
         (state.contact
           ? '两端已锁定。'
@@ -729,9 +871,14 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     const message = paused
       ? '运动已暂停。'
       : task.transferPhase ||
-        (state.busy ? reasonText(state.phase) : motion ? '机械臂正在移动。' : notice || status);
+        (state.busy
+          ? state.transferPhase || reasonText(state.phase)
+          : motion
+            ? '机械臂正在移动。'
+            : notice || status);
     assignText(inputs.armNotice, t(message, noticeParams));
-    inputs.armNotice.toggleAttribute('data-error', !!notice && noticeError);
+    inputs.armNotice.toggleAttribute('data-error', !!notice && noticeError && message === notice);
+    inputs.armOpenWing.hidden = !blockedWing || locked || !notice || message !== notice;
     dialog.dataset.motion = paused
       ? 'paused'
       : motion || state.busy
@@ -748,12 +895,12 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     motion = null;
     updateReadings();
   }
-  function animateTo(goal, captureOnArrival = false) {
-    const path = task.plan(goal, captureOnArrival ? 1e-5 : 0.01);
+  function animateTo(goal, captureOnArrival = false, tolerance = captureOnArrival ? 1e-5 : 0.01) {
+    const path = task.plan(goal, tolerance);
     if (!path) {
       stop();
       showObstruction();
-      return;
+      return { ok: false, reason: 'obstructed', blocker: task.blockedMesh };
     }
     notice = '';
     noticeError = false;
@@ -761,6 +908,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     if (motion) viewport.focus({ preventScroll: true });
     if (!motion && captureOnArrival) operateTerminal();
     updateReadings();
+    return { ok: true };
   }
   function advance(dt) {
     if (!motion) return;
@@ -796,6 +944,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     keys.release();
     afterRelease = null;
     joint = index;
+    inputs.armJointDetails.open = true;
     indicateJoint(ring, task.rig.joints[joint], task.rig.type);
     refresh();
   }
@@ -847,6 +996,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   function selectMode(mode) {
     keys.release();
     if (mode === work.mode) return;
+    capture.clear();
     afterRelease = null;
     if (motion) stop();
     notice = '';
@@ -875,9 +1025,11 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
       sim.api.toast('当前组合没有可操作的机械臂。');
       return false;
     }
+    resumeAfterWings.remove();
     exercise(wanted);
     paused = !!operations.state(wanted).paused;
-    work.change(wanted, 'surface');
+    driveGroup = 'both';
+    work.change(wanted, operations.state(wanted).combined ? 'pair' : 'drive');
     dialog.showModal();
     before = {
       camera: bookmark(camera, controls),
@@ -907,6 +1059,11 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   }
   function close() {
     if (!active) return;
+    if (inputs.armInfoDialog.open) inputs.armInfoDialog.close();
+    capture.clear();
+    inputs.armCapturePanel.open = false;
+    inputs.armCargoManual.open = false;
+    inputs.armAllSites.checked = false;
     afterRelease = null;
     keys.close();
     setTraining(selected, false);
@@ -914,7 +1071,6 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     hardwareChanged();
     if (!operations.state(selected).busy) paused = false;
     motion = null;
-    if (task && !task.rig.terminal) task.updateGrip(1);
     save();
     ring.removeFromParent();
     worklight.removeFromParent();
@@ -956,7 +1112,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
       }
       if (
         operations.state(selected).phase !== 'securing-camera' &&
-        (!task.rig.terminal || transferActive) &&
+        transferActive &&
         task.updateGrip(dt)
       ) {
         refresh();
@@ -1016,37 +1172,115 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     }
   }
   inputs.armSelect.onchange = () => choose(inputs.armSelect.value);
+  for (const button of inputs.armGroups.children) {
+    button.onclick = () => {
+      const state = operations.state(selected);
+      const group = button.dataset.driveGroup;
+      if (!state.combined || !rigs.has(state.partner)) return;
+      const large = rigs.get(selected).type === 'TH' ? selected : state.partner;
+      const small = large === selected ? state.partner : selected;
+      choose(group === 'small' ? small : large, group);
+    };
+  }
+  inputs.armGroupWrist.onclick = () => setView('wrist');
+  inputs.armDriveStart.onclick = () => {
+    setView('wrist');
+    if (operations.tool(selected)?.needsDeploy) result(operations.command(selected, 'deploy'));
+    viewport.focus({ preventScroll: true });
+  };
+  inputs.armBasis.onchange = () => {
+    keys.release();
+    inputs.armBasisHint.hidden = inputs.armBasis.value !== 'launch';
+    keys.refreshPad();
+  };
   inputs.armTarget.onchange = () => {
     stop();
     task.setDestination(inputs.armTarget.value);
     notice = '';
     refresh();
+    capture.select(selected + ':camera', false);
     save();
   };
   inputs.armJoint.onchange = () => chooseJoint(Number(inputs.armJoint.value));
   inputs.armSite.onchange = () => {
     work.select();
+    if (work.mode === 'surface') capture.select(inputs.armSite.value, false);
     notice = '';
     lastPinUpdate = -Infinity;
     if (view === 'site') followSite(true);
     updateReadings();
   };
-  for (const button of [inputs.armModeSurface, inputs.armModePair, inputs.armModePayload])
+  inputs.armAllSites.onchange = () => {
+    work.change(selected, 'surface');
+    inputs.armSite.onchange();
+  };
+  for (const button of [
+    inputs.armModeDrive,
+    inputs.armModeSurface,
+    inputs.armModePair,
+    inputs.armModePayload,
+  ])
     button.onclick = () => selectMode(button.dataset.mode);
-  inputs.armTraining.onchange = () => {
+  function displayTraining(enabled) {
     keys.release();
+    capture.clear();
     afterRelease = null;
     stop();
-    setTraining(selected, inputs.armTraining.checked);
+    setTraining(selected, enabled);
     if (view === 'installed' || view === 'external') setView('external', true);
     hardwareChanged();
     refresh();
+  }
+  inputs.armTraining.onchange = () => displayTraining(inputs.armTraining.checked);
+  function guideContext(state = operations.state(selected), tool = operations.tool(selected)) {
+    return {
+      active: active && work.mode === 'payload' && !inputs.armCargoManual.open,
+      task,
+      state,
+      tool,
+      moving: !!motion,
+      paused,
+    };
+  }
+  inputs.armCargoManual.ontoggle = () => {
+    if (active && work.mode === 'payload') updateReadings();
+  };
+  inputs.armGuideTo.onchange = () => {
+    const outcome = chooseCameraDestination(guideContext(), inputs.armGuideTo.value);
+    if (outcome.ok) capture.clear();
+    result(outcome);
+  };
+  inputs.armGuideNext.onclick = () => {
+    const context = guideContext();
+    if (!context.active || inputs.armGuideNext.disabled) return;
+    if (readCameraGuide(context).phase === 'complete') {
+      setView(view === 'installed' ? 'external' : 'installed');
+      return;
+    }
+    capture.clear();
+    result(
+      advanceCameraGuide(context, {
+        enable: () => displayTraining(true),
+        park: () => operations.command(selected, 'park'),
+        unberth: () => operations.command(selected, 'unberth'),
+        align: (goal, tolerance) => animateTo(goal, false, tolerance),
+        operate: operateTerminal,
+      })
+    );
   };
   inputs.armDeploy.onclick = () => result(operations.command(selected, 'deploy'));
-  inputs.armFieldAction.onclick = () => result(work.command(false));
-  inputs.armFieldRelease.onclick = () => result(work.command(true));
+  for (const [button, action] of [
+    [inputs.armFieldAction, 'primary'],
+    [inputs.armFieldRelease, 'secondary'],
+    [inputs.armPairStep, 'step'],
+  ])
+    button.onclick = () => {
+      capture.clear();
+      result(work.command(action));
+    };
   inputs.armPause.onclick = togglePause;
   inputs.armAlign.onclick = () => {
+    capture.clear();
     if (motion) {
       stop();
       save();
@@ -1057,7 +1291,8 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     }
   };
   function operateTerminal() {
-    if (!task.capture()) return;
+    const outcome = operations.command(selected, 'camera');
+    if (!outcome.ok) return outcome;
     viewport.focus({ preventScroll: true });
     if (view === 'installed' && (task.payloadAt === 'held' || task.transfer?.to === 'held'))
       setView('wrist');
@@ -1065,8 +1300,10 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     hardwareChanged();
     refresh();
     save();
+    return outcome;
   }
   inputs.armAction.onclick = () => {
+    capture.clear();
     if (motion || task.transfer) return;
     const { aligned, seated } = task.metrics();
     if (!aligned) return;
@@ -1092,6 +1329,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   }
   function parkAll() {
     if (!active) rebuild();
+    capture.clear();
     keys.release();
     motion = null;
     afterRelease = null;
@@ -1110,6 +1348,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   }
   inputs.armHome.onclick = parkAll;
   inputs.armReset.onclick = () => {
+    capture.clear();
     stop();
     task.reset();
     notice = '';
@@ -1132,7 +1371,71 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     inputs[id].onchange = save;
   }
   inputs.armClose.onclick = close;
+  inputs.armOpenWing.onclick = () => {
+    if (!active || inputs.armOpenWing.hidden || !blockedWing) return;
+    const { id, right } = blockedWing;
+    const solar = document.getElementById('settings-solar');
+    const target = document.getElementById('target');
+    if (!solar || !Array.from(target.options).some((option) => option.value === id)) return;
+    const arm = selected,
+      owner = groups[arm],
+      mode = work.mode;
+    const priorView = view,
+      usedTraining = training(),
+      manual = inputs.armCargoManual.open;
+    const group = driveGroup,
+      allSites = inputs.armAllSites.checked;
+    close();
+    if (solar.hidden) document.querySelector('[aria-controls="settings-solar"]').click();
+    target.value = id;
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+    resumeAfterWings.textContent = t('返回机械臂作业');
+    solar.querySelector('.angle-actions').after(resumeAfterWings);
+    const paired = document.getElementById('pairWings');
+    const field =
+      right && paired.checked ? paired : document.getElementById(right ? 'right' : 'left');
+    field.focus();
+    field.scrollIntoView({ block: 'nearest' });
+    resumeAfterWings.onclick = async () => {
+      if (!sim.capabilities.assembly || owner !== groups[arm]) {
+        resumeAfterWings.remove();
+        return;
+      }
+      if (!(await sim.stationArms.open(arm))) return;
+      if (operations.state(arm).combined) driveGroup = group;
+      inputs.armAllSites.checked = allSites;
+      selectMode(mode);
+      if (mode === 'payload') {
+        inputs.armCargoManual.open = manual;
+        if (usedTraining) displayTraining(true);
+      }
+      setView(priorView, true);
+      refresh();
+    };
+  };
+  function fillReference() {
+    renderArmReference(inputs.armReferenceContent, {
+      rig: task.rig,
+      tool: operations.tool(selected),
+      groups,
+      state: operations.state(selected),
+      site: capture.activeSite || (work.mode === 'surface' ? work.target() : null),
+    });
+  }
+  inputs.armInfo.onclick = () => {
+    keys.release();
+    fillReference();
+    inputs.armInfoDialog.showModal();
+    inputs.armInfoClose.focus({ preventScroll: true });
+  };
+  inputs.armInfoClose.onclick = () => inputs.armInfoDialog.close();
+  inputs.armInfoDialog.addEventListener('close', () => {
+    if (active && dialog.open) inputs.armInfo.focus({ preventScroll: true });
+  });
+  for (const event of ['keydown', 'keyup'])
+    inputs.armInfoDialog.addEventListener(event, (e) => e.stopPropagation());
   dialog.addEventListener('cancel', (e) => {
+    if (e.target !== dialog) return;
     e.preventDefault();
     close();
   });
@@ -1150,21 +1453,53 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
         show('先展开机械臂，再用镜头方向驾驶。');
         return false;
       }
-      const outcome = operations.jogTool(selected, axes, dt, { fine, paused });
-      if (!outcome.ok) {
+      const state = operations.state(selected);
+      const primary =
+        state.combined && driveGroup === 'both' && task.rig.type === 'WT'
+          ? rigs.get(state.partner)
+          : task.rig;
+      const referenceBasis = inputs.armBasis.value === 'launch' ? armReferenceBasis(primary) : null;
+      if (inputs.armBasis.value === 'launch' && !referenceBasis) {
+        show('当前机械臂缺少发射安装系基准。', true);
+        return false;
+      }
+      const outcome = operations.jogTool(selected, axes, dt, {
+        fine,
+        paused,
+        driveGroup,
+        referenceBasis,
+        ...capture.options,
+      });
+      if (outcome.captured) {
+        capture.clear();
+        result(outcome);
+      } else if (!outcome.ok) {
         if (outcome.blocker) showObstruction(outcome.blocker);
         else show(reasonText(outcome.reason), true);
       } else if (notice) show();
       if (outcome.moved) {
         hardwareChanged();
-        sim.tracker.refreshPose(outcome.armId);
-        const partner = operations.state(selected).partner;
-        if (partner) sim.tracker.refreshPose(partner === outcome.armId ? selected : partner);
+        for (const arm of new Set([
+          ...(outcome.armIds || [outcome.armId]),
+          state.partner,
+          selected,
+        ]))
+          if (arm) sim.tracker.refreshPose(arm);
       }
       return outcome.moved;
     },
     operate() {
-      if (work.mode !== 'payload') inputs.armFieldAction.click();
+      if (capture.manualTarget || (view === 'wrist' && capture.selected))
+        inputs.armCaptureNow.click();
+      else if (work.mode === 'drive') {
+        if (view !== 'wrist')
+          (operations.state(selected).combined
+            ? inputs.armGroupWrist
+            : inputs.armDriveStart
+          ).click();
+        else if (!inputs.armDeploy.hidden) inputs.armDeploy.click();
+      } else if (work.mode !== 'payload') inputs.armFieldAction.click();
+      else if (!inputs.armCargoManual.open) inputs.armGuideNext.click();
       else if (training()) {
         if (!inputs.armAction.disabled) inputs.armAction.click();
         else inputs.armAlign.click();
@@ -1181,9 +1516,11 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     save,
   });
   onLanguageChange(() => {
+    if (resumeAfterWings.isConnected) resumeAfterWings.textContent = t('返回机械臂作业');
     if (active) {
       work.change(selected, work.mode);
       refresh();
+      if (inputs.armInfoDialog.open) fillReference();
     }
   });
   window.addEventListener('pagehide', () => {
@@ -1192,8 +1529,30 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   rebuild();
   return {
     open,
+    evaEnd: operations.evaEnd,
+    prepareEva: operations.prepareEva,
+    tickEva(dt) {
+      if (operations.busy) {
+        operations.tick(dt);
+        hardwareChanged();
+      }
+    },
+    driveEva(id, axes, dt, options) {
+      const res = operations.driveEva(id, axes, dt, options);
+      if (res.moved) {
+        hardwareChanged();
+        for (const arm of res.armIds) sim.tracker.refreshPose(arm);
+      }
+      return res;
+    },
+    saveEva: save,
+    relocationSnapshot: () => operations.snapshot(),
+    relocateInstance,
     parkAll,
     tickReturn,
+    get parking() {
+      return returning;
+    },
     close,
     rebuild,
     tick,

@@ -4,8 +4,18 @@
 export const DOCKING_STEP = 0.02;
 export const DOCKING_RATE = Math.sqrt(3.986004418e14 / (6371000 + 400000) ** 3);
 export const DOCKING_THRUST = 0.025;
-export const DOCKING_MODEL_VERSION = 'HCW-400km-quaternion-rate-training-v2';
+export const DOCKING_MODEL_VERSION = 'HCW-400km-quaternion-rate-training-v3';
 const DEG = Math.PI / 180;
+
+// Shared teaching settings for the docking lesson and return to a station port.
+// The Chinese Academy of Sciences describes Shenzhou 9 contact at under 0.30 m,
+// 5 degrees and 0.20 m/s. The lesson uses a slower default approach.
+export const SHENZHOU_CONTACT = Object.freeze({
+  lateral: 0.3,
+  angle: 5,
+  minAngle: 0.5,
+  speed: 0.2,
+});
 
 // These are training limits, not certified limits or Shenzhou flight parameters.
 // Angular actuator limits are per body axis. There is no mass/inertia/jet model.
@@ -13,11 +23,11 @@ const DEG = Math.PI / 180;
 export const DOCKING_LIMITS = Object.freeze({
   capturePlane: 0.35,
   captureDistance: 0.5,
-  captureLateral: 0.3,
+  captureLateral: SHENZHOU_CONTACT.lateral,
   captureSpeed: 0.15,
   captureAxialClosing: 0.15,
   captureLateralSpeed: 0.05,
-  captureAngle: 3,
+  captureAngle: SHENZHOU_CONTACT.angle,
   captureAngularSpeed: 0.2 * DEG,
   corridorStart: 30,
   corridorFloor: 0.5,
@@ -183,11 +193,15 @@ export function dockingMetrics(state) {
     free = state.rules?.assistanceEnabled === false;
   const speedLimit =
     Number.isFinite(configured) && configured > 0 ? configured : DOCKING_LIMITS.captureSpeed;
+  const angleLimit = Number.isFinite(state.rules?.contactAngle)
+    ? clamp(state.rules.contactAngle, SHENZHOU_CONTACT.minAngle, SHENZHOU_CONTACT.angle)
+    : DOCKING_LIMITS.captureAngle;
   metrics.assistanceEnabled = !free;
   metrics.captureLimits = {
     ...DOCKING_LIMITS,
     captureSpeed: speedLimit,
     captureAxialClosing: speedLimit,
+    captureAngle: angleLimit,
   };
   metrics.speedInclusive = configured !== undefined;
   metrics.captureChecks = {
@@ -195,20 +209,15 @@ export function dockingMetrics(state) {
     lateral: metrics.lateral < DOCKING_LIMITS.captureLateral,
     speed: configured !== undefined ? metrics.speed <= speedLimit : metrics.speed < speedLimit,
     axialClosing:
+      metrics.axial >= 0 &&
       metrics.axialClosing >= 0 &&
       (configured !== undefined
         ? metrics.axialClosing <= speedLimit
         : metrics.axialClosing < speedLimit),
     lateralSpeed: metrics.lateralSpeed < DOCKING_LIMITS.captureLateralSpeed,
-    angle: metrics.angle < DOCKING_LIMITS.captureAngle,
+    angle: metrics.angle <= angleLimit + 1e-9,
     angularSpeed: metrics.angularSpeed < DOCKING_LIMITS.captureAngularSpeed,
   };
-  if (free)
-    metrics.captureChecks = {
-      distance: metrics.captureChecks.distance,
-      lateral: metrics.captureChecks.lateral,
-      speed: metrics.captureChecks.speed,
-    };
   return metrics;
 }
 export function hcwDerivative(p, v, acc = [0, 0, 0], n = DOCKING_RATE) {

@@ -78,7 +78,8 @@ export const dockingMarkup = `
    </div>
    <details class="dock-box dock-settings"><summary ${text('训练规则与模型说明')}></summary>
     <p ${text('新手辅助默认开启。关闭后仅手动推力与转动，不自动制动或阻尼，不设停靠点、走廊和距离边界。')}></p>
-    <p ${text('对接限速检查接触瞬间的总相对速度，超过设定值判失败。纯手动只检查接口接触与速度；不模拟整艘空间站的网格碰撞。')}></p>
+    <label><span ${text('捕获姿态角（°）')}></span> <input type="number" data-role="contact-angle" min="0.5" max="5" step="0.5" value="5" style="width:72px"></label>
+    <p ${text('手动与辅助对接都检查横向偏差、姿态、接近速度、侧漂和转速。捕获角可设为 0.5–5°。')}></p>
     <p ${text('先选场景，再选人工或辅助接近，按开始。辅助接近在 30 m 与 5 m 停靠点减速稳定，检查就绪后按 GO；任何手动推力会接管为人工模式。')}></p>
     <p ${text('W/S 低头与抬头，A/D 左右偏航，Q/E 左右滚转；H/N 前后，J/L 左右，I/K 下上平移。Caps Lock 精调；开启新手辅助时，T 切换姿态稳定，F 按住临时切换 SAS。相对制动使用屏幕按钮。')}></p>
     <p ${text('开启角速率阻尼时，松开姿态键会逐渐停止转动；关闭后保留角速率。相机固定在机体上，金框仅是已知目标位置的辅助标记。')}></p>
@@ -163,16 +164,14 @@ export function captureRows(metrics) {
       'angularSpeed',
     ],
   ]
-    .filter(
-      (row) =>
-        metrics.assistanceEnabled !== false || ['distance', 'lateral', 'speed'].includes(row[4])
-    )
+    .filter((row) => !metrics.captureChecks || Object.hasOwn(metrics.captureChecks, row[4]))
     .map(([key, value, limit, unit, check]) => ({
       key,
       value,
       limit,
       unit,
-      inclusive: metrics.speedInclusive && ['speed', 'axialClosing'].includes(check),
+      inclusive:
+        (metrics.speedInclusive && ['speed', 'axialClosing'].includes(check)) || check === 'angle',
       min: check === 'axialClosing' ? 0 : null,
       pass:
         metrics.captureChecks?.[check] ??

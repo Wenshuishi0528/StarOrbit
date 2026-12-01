@@ -1,14 +1,13 @@
 """Editable, hull-fitted grapple bases for the three station modules.
 
-GB/T 47446-2026 figures 1–2 and 10–11 specify two different mounting
-interfaces. Wang Xiang's CMSA interview (2022-11-07) confirms powered large
-and small footholds on Mengtian. GB/T 42042-2022 tables 5 and 9 describe
-launch frames, not a list of installed foothold coordinates. The placements
-below are explicitly simulator positions, in the author's V28 module frames.
+GB/T 47446-2026 figs. 1, 9 and 10 define the interfaces. Luo, Ji & Wu
+(2023, Shanghai Aerospace, pp. 4, 10) report two folding large and four
+small adaptors on Mengtian. Exact transforms are reconstructions in V28
+module coordinates. The evidence field qualifies each site's placement.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import bpy
 import numpy as np
@@ -17,6 +16,8 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import delaunay_2d_cdt
 
 from station_gltf import read_glb
+from tianhe_terminal import folding_pin
+import relocation_mechanism
 
 
 Z = Vector((0, 0, 1))
@@ -34,63 +35,107 @@ class Worksite:
     en: str
     x: float
     cross: float
-    side: bool
+    face: str | float
     hull: str
     covers: tuple
+    evidence: str
+    folding: bool = False
+    clocking: float = 0.
 
     @property
     def module(self):
         return self.id[:2]
 
 
-# 'x' is longitudinal. 'cross' is module Y on the underside and Z on a side.
-# Each site names its structural shell and only the surrounding fitted covers.
-# Windows, payload receptacles, EVA hatches and deployment hardware are excluded.
+# x increases from the docking end. Cross is the second local face coordinate.
+# The two oblique faces use the local cap normal and the resource berth view.
+NORMALS = {
+    "bottom": (0, 0, -1), "top": (0, 0, 1),
+    "port": (0, -1, 0), "starboard": (0, 1, 0),
+    "aftFlank": (0, -.81915, -.57358), "flagFlank": (0, -.892, .452),
+}
+
+
+def lab_covers(code, bay):
+    return tuple(f"{code}_Working_white_cover_{bay}_{quadrant}" for quadrant in range(4))
+
+
 SITES = (
-    Worksite("TH_RESOURCE", LARGE, "天和资源舱腹侧", "Tianhe resource section", 65.3, -3.7, False,
-             "UD_FIXED_UNION_TH_AFT", ()),
-    Worksite("TH_BARREL", LARGE, "天和大柱段腹侧", "Tianhe large barrel", 40.5, .9, False,
-             "UD_FIXED_UNION_TH_AFT", ("Shoulder", "TH_V22_LOWER_STEPPED_COVER_L", "TH_V22_LOWER_STEPPED_COVER_R")),
-    Worksite("TH_NODE", LARGE, "天和近节点舱小柱段", "Tianhe node-side barrel", 11.4, 1.0, False,
-             "Small_cylinder", TH_SMALL_COVERS),
-    Worksite("WT_FORE", LARGE, "问天前工作舱腹侧", "Wentian forward bay", 15.5, 1.0, False,
-             "UD_FIXED_UNION_WT", ("WT_Working_white_cover_0_2", "WT_Working_white_cover_0_3")),
-    Worksite("WT_AFT", SMALL, "问天后工作舱外侧", "Wentian aft working bay", 35.0, -4.8, True,
-             "UD_FIXED_UNION_WT", ("WT_Working_white_cover_2_2",)),
-    Worksite("WT_MID", SMALL, "问天中部工作舱外侧", "Wentian middle working bay", 22.4, -4.8, True,
-             "UD_FIXED_UNION_WT", ("WT_Working_white_cover_1_2",)),
-    Worksite("MT_FORE", LARGE, "梦天前工作舱腹侧", "Mengtian forward bay", 15.0, 1.0, False,
-             "UD_FIXED_UNION_MT", ("MT_Working_white_cover_0_2", "MT_Working_white_cover_0_3")),
-    Worksite("MT_MID", SMALL, "梦天中部工作舱外侧", "Mengtian middle working bay", 33.8, -3.0, True,
-             "UD_FIXED_UNION_MT", ("MT_Working_white_cover_2_2",)),
+    Worksite("TH_RESOURCE", LARGE, "天和资源舱侧后停泊位", "Tianhe aft resource berth", 64.8, 0, "aftFlank",
+             "UD_FIXED_UNION_TH_AFT", (), "documented-section"),
+    Worksite("TH_BARREL", LARGE, "天和小柱段天顶 · 天线前", "Tianhe zenith, ahead of antenna", 14.7, 0, 100.,
+             "Small_cylinder", TH_SMALL_COVERS, "illustration-inference", clocking=-60.),
+    Worksite("WT_FORE", LARGE, "问天近节点端腹侧 · 大臂适配器", "Wentian nodeward underside · large-arm fixture", 15.5, 1.0, "bottom",
+             "UD_FIXED_UNION_WT", lab_covers("WT", 0), "illustration-inference"),
+    Worksite("WT_AFT", SMALL, "问天工作舱后部外侧", "Wentian aft working bay", 35.0, -4.8, "port",
+             "UD_FIXED_UNION_WT", lab_covers("WT", 2), "simulated"),
+    Worksite("WT_MID", SMALL, "问天工作舱中部外侧", "Wentian middle working bay", 22.4, -4.8, "port",
+             "UD_FIXED_UNION_WT", lab_covers("WT", 1), "simulated"),
+    Worksite("WT_DORSAL", SMALL, "问天工作舱后部上外侧", "Wentian aft upper flank", 39.0, 0, 20.,
+             "UD_FIXED_UNION_WT", lab_covers("WT", 2), "simulated"),
+    Worksite("MT_FORE", LARGE, "梦天近节点端腹侧", "Mengtian nodeward underside", 15.0, 1.0, "bottom",
+             "UD_FIXED_UNION_MT", lab_covers("MT", 0), "illustration-inference", True),
+    Worksite("MT_FLAG", LARGE, "梦天工作舱国旗旁", "Mengtian working bay, beside flag", 25.5, 0, -5.,
+             "UD_FIXED_UNION_MT", lab_covers("MT", 1), "photo-inference", True),
+    Worksite("MT_MID", SMALL, "梦天工作舱中后部外侧", "Mengtian mid-aft working bay", 33.8, -3.0, "port",
+             "UD_FIXED_UNION_MT", lab_covers("MT", 2), "simulated"),
+    Worksite("MT_FORE_SMALL", SMALL, "梦天工作舱前部外侧", "Mengtian forward flank", 14.6, 0, "port",
+             "UD_FIXED_UNION_MT", lab_covers("MT", 0), "simulated"),
+    Worksite("MT_AFT_SMALL", SMALL, "梦天工作舱后部腹侧", "Mengtian aft underside", 38.3, 0, -60.,
+             "UD_FIXED_UNION_MT", lab_covers("MT", 2), "simulated"),
+    Worksite("MT_DORSAL", SMALL, "梦天工作舱上侧", "Mengtian upper working bay", 28.8, 0, 55.,
+             "UD_FIXED_UNION_MT", lab_covers("MT", 1)+lab_covers("MT", 2), "simulated"),
 )
 
 # These are starting values for the live solver, relative to the sculpted
 # stowed joint rotations. The runtime verifies forward kinematics and collisions
 # against the currently assembled station before moving. IDs refer to footholds.
 PREFERRED_ANGLES = {
-    "TH_RESOURCE": {
-        "home-base": (12.7303, 0, -132.2626, 94.9354, 37.3271, 0, -12.7303),
-        "TH_BARREL": (26.9755, 0, -125.4052, 66.9134, 58.4918, 0, -26.9755),
+    "TH_RESOURCE": {"home-base": (25.630369, -31.846589, -136.530226, 105.954502, -44.032859, 68.437542, 91.102496)},
+    "WT_FORE": {
+        "home-base": (1.490012, 83.296888, 19.609576, -130.635996, -68.97519, -96.703119, 88.511591),
+        "home-park": (-100.995568, -83.216518, -85.465819, -109.409676, 14.871481, 96.783479, 10.991564),
     },
-    "TH_BARREL": {"home-base": (21.3193, 0, -67.2864, 18.5875, 48.6989, 0, -21.3193)},
-    "TH_NODE": {
-        "home-base": (-108.21160,-67.74995,-59.98919,54.69082,5.29869,67.74994,108.21191),
-        "TH_BARREL": (38.41798,78.46483,93.87790,-80.75770,-13.09599,-78.46423,-38.44222),
-    },
-    "WT_FORE": {"TH_NODE": (-8.27006, 82.43774, 136.86346, 72.01010, -28.87333, -97.56234, 98.26983)},
-    "MT_FORE": {"TH_NODE": (153.92047, 79.42722, 88.17598, -77.95621, -10.21931, -79.42710, -63.92093)},
-    "WT_AFT": {"home-base": (20.3411, 11, -118.5826, 82.3655, 36.2171, 47, -20.3411)},
-    "WT_MID": {"WT_AFT": (29.6593, 11, -121.7628, 63.5255, 58.2373, 47, -29.6593)},
+    "MT_FORE": {"home-park": (-1.814675, -84.080381, -82.787055, -123.890548, 26.70422, 95.919706, 91.841251)},
+    "MT_FLAG": {"MT_FORE": (-127.338516, -27.557884, -17.390474, -60.836325, 143.977118, -29.693324, -54.233881)},
+    "TH_BARREL": {"home-park": (-164.979183, 21.884338, 137.1560351, 71.595376, -21.4622789, 14.6605617, -42.6864867)},
+    "WT_AFT": {"home-base": (22.979662, -9.800662, -113.721704, 82.362853, 31.359136, 9.800816, -22.979662)},
+    "WT_MID": {"WT_AFT": (29.6593, 0, -121.7628, 63.5255, 58.2373, 0, -29.6593)},
+    "WT_DORSAL": {"home-base": (-0.008159, 71.120152, 91.792008, -87.92076, -3.807401, -91.119422, -0.056266)},
+    "MT_AFT_SMALL": {"MT_MID": (-147.711022, 27.81595, 41.891725, -83.08919, 118.928907, -61.742639, 86.333908)},
+    "MT_DORSAL": {"MT_MID": (-18.932391, -90.34535, -89.951265, 108.496477, -37.555087, 35.345199, -0.136333)},
+    "MT_FORE_SMALL": {"MT_MID": (11.971263, -24.443612, -142.855065, 124.466909, 18.389051, 24.443796, -11.970969)},
 }
 
-# Between the axial release and approach portions, lower the folded wrist
-# clear of the neutral Tianhe wing before extending toward Wentian's barrel.
+# After hand-off at MT_MID the shoulder is supporting the small arm. Fold the
+# wrist outboard before slewing to the other three sites around the barrel.
+SMALL_OUTBOARD_CLEAR = [-119.78126, 0, -67.40908, 56.53474, 10.87434, 0, 0]
 APPROACH_ROUTES = {
+    "WT_FORE": {"home-base": [
+        [.967092, 43.263716, 8.893778, 8.280776, -35.180173, -46.736955, 44.038608],
+    ]},
+    "TH_BARREL": {"home-park": [
+        [.65448, -57.15463, 72.58498, -24.2332, 80.6767, 28.58315, -10.1898],
+        [-71.43468, 26.84537, 114.68837, 44.37731, 32.03777, 15.5043, -51.86175],
+        [-124.56609, 34.88086, 116.51335, 73.11897, 11.04797, -19.13008, -23.02961],
+    ]},
+    "MT_FORE": {"home-park": [
+        [-.750007, -43.472632, -40.045951, -64.493549, 14.536199, 8.528313, 45.746796],
+    ]},
+    "MT_FLAG": {"MT_FORE": [
+        [-145.307415, -48.950112, -55.884639, -11.640421, 63.230489, 21.344358, -80.513808],
+    ]},
     "WT_AFT": {"home-base": [
-        [-86.71145, 20.85021, 20.78289, 9.67357, 15.68363, 44.23848, -26.0],
-        [13.39254, 51.01090, -57.41722, 46.53650, -53.56281, 59.69767, -40.02284],
-    ]}
+        [-68.82829, 34.23857, -4.2876, -12.42298, -43.86179, -61.43405, 13.22418],
+        [2.59376, 23.05779, -70.07493, 92.49202, 33.44066, -14.63916, -9.61979],
+    ]},
+    "WT_DORSAL": {"home-base": [
+        [-95, 0, 0, 0, 0, 0, 0],
+        SMALL_OUTBOARD_CLEAR,
+    ]},
+    "MT_AFT_SMALL": {"MT_MID": [SMALL_OUTBOARD_CLEAR]},
+    "MT_DORSAL": {"MT_MID": [SMALL_OUTBOARD_CLEAR]},
+    "MT_FORE_SMALL": {"MT_MID": [SMALL_OUTBOARD_CLEAR]},
 }
 
 
@@ -99,21 +144,21 @@ APPROACH_ROUTES = {
 # These are simulator solutions. The operator rechecks the assembled geometry.
 MENGTIAN_COMBINED_ROUTE = [
     [23.31707, 88.25711, 31.42023, -137.55668, 29.88962, 24.98762, 14.79886,
-     -156.21492, 0, -53.96492, -115.13728, 19.29983, 0, 0],
+     -156.21492, -11, -53.96492, -115.13728, 19.29983, -47, 0],
     [24.80799, 89.20895, 33.39665, -134.77087, 28.95442, 24.07899, 15.3992,
-     -153.70766, 0.0232, -52.66064, -112.53846, 20.22657, -1.89365, 0.60033],
+     -153.70766, -10.9768, -52.66064, -112.53846, 20.22657, -48.89365, 0.60033],
     [3.35805, 88.33927, 41.03727, -43.60507, 35.83743, -8.24432, 32.62419,
-     -140.87687, -37.88192, -42.01454, -100.34598, 13.98446, 24.78932, 58.96497],
+     -140.87687, -48.88192, -42.01454, -100.34598, 13.98446, -22.21068, 58.96497],
     [-8.29435, 82.25534, 33.34542, 3.81443, 41.02108, 1.19957, 55.75676,
-     -140.30205, -44.33302, -37.04709, -100.53955, -13.38691, 30.66195, 83.77778],
+     -140.30205, -55.33302, -37.04709, -100.53955, -13.38691, -16.33805, 83.77778],
     [-21.31191, 40.11544, 6.72269, 32.23182, 49.2638, 17.24034, 62.38039,
-     -125.73055, -41.97584, -60.85765, -96.75855, -37.38838, 65.35097, 99.83197],
+     -125.73055, -52.97584, -60.85765, -96.75855, -37.38838, 18.35097, 99.83197],
     [-92.25926, -14.02881, 18.62, 70.4398, 45.21088, 6.86719, 136.9783,
-     -144.26523, -52.76463, -93.88975, -79.98613, -92.99057, 112.6388, 115.54201],
+     -144.26523, -63.76463, -93.88975, -79.98613, -92.99057, 65.6388, 115.54201],
     [-56.80246, -35.97674, 13.31604, 130.92103, 66.31624, 37.51758, 112.90757,
-     -163.84114, -89, -87.6421, -71.35173, -103.63334, 125.34156, 175],
+     -163.84114, -100, -87.6421, -71.35173, -103.63334, 78.34156, 175],
     [-57.77303, -35.72855, 14.2334, 128.89255, 66.3642, 38.12737, 112.03407,
-     -162.89901, -89, -88.2555, -70.42566, -103.14808, 125.13044, 175],
+     -162.89901, -100, -88.2555, -70.42566, -103.14808, 78.13044, 175],
 ]
 
 
@@ -169,12 +214,18 @@ class SurfaceFrame:
         self.site = site
         self.structural = surfaces[site.hull]
         self.covers = [surfaces[x] for x in site.covers]
-        self.normal = Vector((0, -1, 0) if site.side else (0, 0, -1))
-        up = Vector((0, 0, 1) if site.side else (0, 1, 0))
-        self.right = up.cross(self.normal).normalized()
-        self.up = up
-        self.rotation = Matrix((self.right, up, self.normal)).transposed().to_quaternion()
-        self.origin = Vector((site.x, 0, site.cross) if site.side else (site.x, site.cross, 0))
+        if isinstance(site.face, str):
+            self.normal = Vector(NORMALS[site.face]).normalized()
+        else:
+            # Elevation from the outboard (-Y) meridian, positive toward zenith.
+            a = math.radians(site.face)
+            self.normal = Vector((0, -math.cos(a), math.sin(a)))
+        up = Vector((0, 1, 0)) if abs(self.normal.z) > .99 else (Z-self.normal*self.normal.z).normalized()
+        self.origin = Vector((site.x, 0, 0)) + up * site.cross
+        key_rotation = Quaternion(self.normal, math.radians(site.clocking))
+        self.right = key_rotation @ up.cross(self.normal).normalized()
+        self.up = key_rotation @ up
+        self.rotation = Matrix((self.right, self.up, self.normal)).transposed().to_quaternion()
         self.origin += self.normal * self.height(0, 0)
 
     def height(self, x, y, covers=True):
@@ -281,7 +332,7 @@ def blanket(g, frame, face_offset, large, variant):
         bridge(g,rows[j+1],rows[j],"hem" if j in (0,len(rows)-2) else "fabric")
 
 
-def link_interface(original, parent, collection, site_id):
+def link_interface(original, parent, collection, site_id, folding=False):
     """Link existing master mesh data. Editing either family updates every socket."""
     def duplicate(source, new_parent):
         copy = source.copy()
@@ -293,13 +344,43 @@ def link_interface(original, parent, collection, site_id):
             copy.matrix_parent_inverse = Matrix.Identity(4)
             copy.matrix_basis = Matrix.Identity(4)
         for child in source.children:
-            duplicate(child, copy)
+            if not (folding and child.name == "ARM_TH_ADAPTER_PIN"):
+                duplicate(child, copy)
         return copy
     return duplicate(original, parent)
 
 
-def add_fixed_connector_bank(Geometry, parent, collection, palette, name):
-    """Outboard JYII connector bank on the powered fixed-type large adaptor.
+def flag_marking(geom, frame, face_offset):
+    """A single conformal painted surface on the existing white panel."""
+    # The coloured landmark restores the registration point visible in the
+    # 2023 elbow-camera view. All five stars are inlaid in the same triangles
+    # as the field, so the two colours cannot shimmer against one another.
+    outline = [(0,0), (30,0), (30,20), (0,20)]
+    points = [Vector(p) for p in outline]
+    boundaries = [[0,1,2,3]]
+    for x,y,r in ((5,15,3),(10,18,1),(12,16,1),(12,13,1),(10,11,1)):
+        first = math.pi/2 if r==3 else math.atan2(15-y, 5-x)
+        boundaries.append(list(range(len(points),len(points)+10)))
+        for k in range(10):
+            angle = first + math.pi*k/5
+            radius = r if k%2==0 else r*.381966
+            points.append(Vector((x+radius*math.cos(angle),y+radius*math.sin(angle))))
+    # Keep the tessellation fine enough to follow the bent cover between tips.
+    points.extend(Vector((x,y)) for x in range(0,31,3) for y in range(0,21,2))
+    vertices,_,faces,_,_,membership = delaunay_2d_cdt(points, [], boundaries, 0, 1e-6)
+    indices = []
+    for vertex in vertices:
+        x = -4.45 + (vertex.x-15)*.080
+        y = (vertex.y-10)*.080
+        indices.append(geom.vertex((x,y,frame.height(x,y)-face_offset+.012)))
+    for face, regions in zip(faces,membership):
+        if 0 in regions:
+            geom.face(tuple(indices[i] for i in face), "flagYellow" if len(regions)>1 else "flagRed")
+    return geom.finish()
+
+
+def add_fixed_connector_bank(Geometry, parent, collection, palette, name, folding=False):
+    """Outboard JYII connector bank on the powered large adaptor.
 
     GB/T 47446-2026 Fig. 1 shows five receptacles opposite the visual target.
     Fig. 8's purely mechanical carrier lacks this bank. Across both flats the
@@ -335,7 +416,8 @@ def add_fixed_connector_bank(Geometry, parent, collection, palette, name):
         g.face(tuple(back),"shadow")
         g.box((1.349,y,-.340),(.017,.033,.175),"graphite",.004)
     node = g.finish()
-    node["fixedAdapterServices"] = True
+    node["fixedAdapterServices"] = not folding
+    node["adapterType"] = "folding" if folding else "fixed"
     node["connectorFamily"] = "JYII"
     node["connectorCount"] = 5
     return node
@@ -354,6 +436,7 @@ def create_worksites(station_path, Geometry, empty, palette):
         root["stationRotation"] = (1., 0., 0., 0.)
         root["stationModule"] = code
         roots.append(root)
+        relocation_mechanism.build(code,root,collection,Geometry,empty,palette)
         for site in (s for s in SITES if s.module == code):
             large = site.family == LARGE
             master = masters[site.family]
@@ -374,8 +457,7 @@ def create_worksites(station_path, Geometry, empty, palette):
             # Retain the surveyed mating planes while each structural saddle
             # reaches the actual rebuilt pressure hull beneath its debris shield.
             datum={"WT_FORE":11.52976,"MT_FORE":11.52976,"WT_AFT":10.89774,
-                   "WT_MID":10.89773,"MT_MID":11.43550,"TH_NODE":7.81845808,
-                   "TH_BARREL":11.43382072,"TH_RESOURCE":10.94983101}.get(site.id)
+                   "WT_MID":10.89773,"MT_MID":11.43550}.get(site.id)
             if datum is not None:
                 face_offset=max(face_offset,datum-frame.origin.dot(frame.normal))
             seat=empty("CSS_SITE_"+site.id, collection, root, frame.origin+frame.normal*face_offset)
@@ -384,9 +466,14 @@ def create_worksites(station_path, Geometry, empty, palette):
             seat["stationWorksite"]=True
             seat["siteId"],seat["module"],seat["interfaceFamily"]=site.id,code,site.family
             seat["purpose"],seat["placementConfidence"]="grapple","simulation"
+            seat["placementBasis"]=site.evidence
+            if code in ("WT","MT") and not large:
+                seat["walkSurveyGroup"]=code+"-small-four"
+            if site.folding:
+                seat["walkSurveyGroup"]="MT-large-two"
             seat["nameZh"],seat["nameEn"]=site.zh,site.en
             seat["hostSurface"],seat["phase"]=site.hull,"onOrbit"
-            seat["interfaceType"]="fixed" if large else "typeI"
+            seat["interfaceType"]="folding" if site.folding else "fixed" if large else "typeI"
             seat["powerDataInterface"]=True
             seat["installationBackZ"]=back
             seat["mountBoreCount"]=20 if large else 9
@@ -396,6 +483,10 @@ def create_worksites(station_path, Geometry, empty, palette):
                 seat["preferredAngles"] = PREFERRED_ANGLES[site.id]
             if site.id in APPROACH_ROUTES:
                 seat["approachRoutes"] = APPROACH_ROUTES[site.id]
+            if site.id == "TH_BARREL":
+                seat["walkFromHome"] = ["home-park"]
+            if site.id == "MT_FLAG":
+                seat["walkFromHome"] = ["MT_FORE"]
             if site.id == "MT_MID":
                 seat["coordinatedPath"] = MENGTIAN_COMBINED_ROUTE
             saddle=Geometry("CSS_"+site.id+"_SADDLE",seat,(0,0,0),collection,palette)
@@ -404,7 +495,19 @@ def create_worksites(station_path, Geometry, empty, palette):
             fabric=Geometry("CSS_"+site.id+"_INSULATION",seat,(0,0,0),collection,palette)
             blanket(fabric,frame,face_offset,large,("TH","WT","MT").index(code))
             fabric.finish()
-            link_interface(master,seat,collection,site.id)
+            face=link_interface(master,seat,collection,site.id,site.folding)
+            if site.id=="MT_FLAG":
+                # The photographed national marking stays on its specific panel;
+                # the independently placed simulator foothold is further ventral.
+                flag_frame=SurfaceFrame(replace(site,face="flagFlank"),surfaces)
+                marking=Geometry("CSS_MT_FLAG_HULL_MARKING",root,(0,0,0),collection,palette)
+                paint=flag_marking(marking,flag_frame,0.)
+                paint.location=flag_frame.origin
+                paint.rotation_mode="QUATERNION"
+                paint.rotation_quaternion=flag_frame.rotation
+            if site.folding:
+                folding_pin(face,collection,site.id,Geometry,empty,palette)
             if large:
-                add_fixed_connector_bank(Geometry,seat,collection,palette,"CSS_"+site.id+"_FIXED_CONNECTORS")
+                bank_name = "CSS_" + site.id + ("_FOLDING_CONNECTORS" if site.folding else "_FIXED_CONNECTORS")
+                add_fixed_connector_bank(Geometry,seat,collection,palette,bank_name,site.folding)
     return roots

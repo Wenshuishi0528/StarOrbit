@@ -80,8 +80,8 @@ export async function inspectFreeFlightControls(page, { captureDirectory = null 
   const docking = panel.locator('[data-flight-docking-form]');
   await docking.locator('..').locator('summary').click();
   for (const [key, value] of Object.entries({
-    captureLateral: 0.5,
-    captureAngle: 6,
+    captureLateral: 0.25,
+    captureAngle: 4,
     captureSpeed: 0.25,
     captureLateralSpeed: 0.08,
     captureAngularSpeed: 0.6,
@@ -90,7 +90,7 @@ export async function inspectFreeFlightControls(page, { captureDirectory = null 
   }
   await docking.locator('[type=submit]').click();
   check(
-    (await state()).dockingLimits.captureLateral === 0.5,
+    (await state()).dockingLimits.captureLateral === 0.25,
     'Docking tolerance setting did not apply'
   );
   check(
@@ -116,11 +116,11 @@ export async function inspectFreeFlightControls(page, { captureDirectory = null 
     'Docking camera did not show dedicated navigation'
   );
   check(
-    (await instruments.locator('[data-check=lateral] b').textContent()).match(/≤\s*0\.5/),
+    (await instruments.locator('[data-check=lateral] b').textContent()).match(/≤\s*0\.25/),
     'HUD is not using the configured lateral tolerance'
   );
   check(
-    (await instruments.locator('[data-check=angle] b').textContent()).match(/≤\s*6/),
+    (await instruments.locator('[data-check=angle] b').textContent()).match(/≤\s*4/),
     'HUD is not using the configured angular tolerance'
   );
   await click('pause');
@@ -134,7 +134,7 @@ export async function inspectFreeFlightControls(page, { captureDirectory = null 
     record.display.trail === false && record.display.fine === true,
     'Display/control settings missing from save'
   );
-  check(record.session.dockingLimits.captureAngle === 6, 'Saved docking tolerance missing');
+  check(record.session.dockingLimits.captureAngle === 4, 'Saved docking tolerance missing');
   if (captureDirectory)
     await page.screenshot({ path: captureDirectory + '/v108-docking-instruments.png' });
   await click('exit');
@@ -148,7 +148,7 @@ export async function inspectFreeFlightControls(page, { captureDirectory = null 
   check(
     loaded.paused &&
       loaded.rcs.acceleration === 0.16 &&
-      loaded.dockingLimits.captureAngle === 6 &&
+      loaded.dockingLimits.captureAngle === 4 &&
       loaded.fine &&
       !loaded.trail &&
       loaded.view === 'port',
@@ -165,7 +165,7 @@ export async function inspectFreeFlightControls(page, { captureDirectory = null 
   await click('docking-reset');
   check(
     (await state()).dockingLimits.captureLateral === 0.3 &&
-      (await state()).dockingLimits.captureAngle === 3,
+      (await state()).dockingLimits.captureAngle === 5,
     'Docking tolerance reset failed'
   );
   await docking.locator('..').locator('summary').click();

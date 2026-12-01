@@ -347,6 +347,7 @@ export function mountDockingPanel(container, sim, { templates, meta }) {
         phase: 'finished',
         assistanceEnabled: training.assistanceEnabled,
         contactSpeed: training.contactSpeed,
+        contactAngle: training.contactAngle,
         speedLimit: null,
         recommendedClosing: 0,
         finishReason: training.finishReason,
@@ -449,6 +450,7 @@ export function mountDockingPanel(container, sim, { templates, meta }) {
         replayPlaying,
         training.assistanceEnabled,
         training.contactSpeed,
+        training.contactAngle,
       ].join('|');
     if (!force && signature === lastReadKey) return;
     lastReadKey = signature;
@@ -469,6 +471,12 @@ export function mountDockingPanel(container, sim, { templates, meta }) {
       get('contact-speed').value = replay
         ? (state.context?.contactSpeed ?? state.rules?.contactSpeed ?? DOCKING_LIMITS.captureSpeed)
         : training.contactSpeed;
+    const angleInput = get('contact-angle');
+    angleInput.disabled = replay || training.finished;
+    if (document.activeElement !== angleInput)
+      angleInput.value = replay
+        ? (state.rules?.contactAngle ?? state.context?.contactAngle ?? DOCKING_LIMITS.captureAngle)
+        : training.contactAngle;
     get('prediction').disabled = !assisted;
     get('marker').disabled = !assisted;
     const effectiveFine = replay
@@ -779,6 +787,16 @@ export function mountDockingPanel(container, sim, { templates, meta }) {
       return;
     }
     training.setContactSpeed(value);
+    updateReadouts();
+    updateAnalysis();
+  };
+  get('contact-angle').onchange = () => {
+    const input = get('contact-angle');
+    if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) {
+      input.value = training.contactAngle;
+      return;
+    }
+    training.setContactAngle(input.valueAsNumber);
     updateReadouts();
     updateAnalysis();
   };

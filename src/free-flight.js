@@ -24,6 +24,7 @@ import {
   stepFreeFlight,
 } from './free-flight-physics.js';
 import { resumeClock, invalidate } from './sim-clock.js';
+import { canEnterStationWork } from './station-work-entry.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const displayKey = 'starorbit-free-flight-display-v1';
@@ -196,9 +197,8 @@ export function installFreeFlight(sim, assets) {
     hasSave = true;
     return disk;
   }
-  function start({ portId = null, savedId = null } = {}) {
-    if (run) return;
-    sim.mainFlight?.stop();
+  function start({ portId = null, savedId = null, trigger = launcher.trigger } = {}) {
+    if (run || !canEnterStationWork(sim, 'freeFlight')) return false;
     let nextScene = null;
     try {
       let next,
@@ -253,7 +253,8 @@ export function installFreeFlight(sim, assets) {
         if (pointState.epoch !== state.epoch || pointState.meanMotion !== state.meanMotion)
           throw Error('飞行存档或飞船参数无效');
       }
-      focusBack = launcher.trigger;
+      focusBack = trigger;
+      sim.mainFlight?.stop();
       sim.sessionMemory?.save();
       mainControls = api.controls.enabled;
       orbitControls = sim.orbitControls.enabled;
@@ -409,7 +410,7 @@ export function installFreeFlight(sim, assets) {
     invalidate(sim);
     sim.update(sim.lastWall);
     sim.render();
-    focusBack?.focus({ preventScroll: true });
+    (focusBack?.isConnected ? focusBack : launcher.trigger).focus({ preventScroll: true });
     if (save)
       api.toast(disk ? '已保存飞行，已返回轨道观测。' : '浏览器未允许写入；飞行仅保留在本页。');
   }
@@ -540,10 +541,9 @@ export function installFreeFlight(sim, assets) {
     render();
     readouts();
   }
-  function open(portId) {
-    if (run) return;
-    if (portId && sim.current && sim.missionId === 'tiangong') start({ portId });
-    else launcher.open();
+  function open(portId, trigger) {
+    if (portId && sim.current && sim.missionId === 'tiangong') return start({ portId, trigger });
+    return launcher.open();
   }
   function suspend() {
     if (run) {
@@ -579,6 +579,9 @@ export function installFreeFlight(sim, assets) {
     tick,
     get active() {
       return !!run;
+    },
+    get opening() {
+      return launcher.isOpen;
     },
     get state() {
       return run ? panelState() : null;

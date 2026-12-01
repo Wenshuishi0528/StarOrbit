@@ -51,13 +51,18 @@ const station = data('modelData'),
 assert.equal(unpacked.readUInt32LE(), 0x46546c67);
 assert(unpacked.equals(fs.readFileSync('assets/station.glb')));
 const catalog = JSON.parse(fs.readFileSync('assets/missions/catalog.json', 'utf8'));
-for (const [id, source] of Object.entries(data('spacecraftModels'))) {
-  const model = zlib.gunzipSync(resource(source.url));
+const models = data('spacecraftModels');
+const expectedModels = Object.fromEntries(
+  Object.entries(catalog.spacecraft)
+    .filter(([, craft]) => craft.asset)
+    .map(([id, craft]) => [id, craft.asset])
+);
+expectedModels.feitianEva = 'assets/spacecraft/feitian-eva.glb';
+assert.deepEqual(Object.keys(models).sort(), Object.keys(expectedModels).sort());
+for (const [id, asset] of Object.entries(expectedModels)) {
+  const model = zlib.gunzipSync(resource(models[id].url));
   assert.equal(model.readUInt32LE(), 0x46546c67);
-  assert(
-    model.equals(fs.readFileSync(catalog.spacecraft[id].asset)),
-    `${id}: bundled model must match the active catalog asset`
-  );
+  assert(model.equals(fs.readFileSync(asset)), `${id}: bundled model must match ${asset}`);
 }
 const orbits = JSON.parse(resource(data('missionOrbits').url));
 assert(orbits.tiangong.rows.length >= 8 && orbits.dfh1.rows.length >= 8);

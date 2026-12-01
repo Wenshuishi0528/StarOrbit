@@ -188,18 +188,21 @@ def active(g,center,spec,base,make_child,parent,origin):
 
 
 def roll_support(g,face,cross):
-    # The rotor output ring, shrouded motor and short dog-leg to the orthogonal
-    # yaw motor each have their own boundary. There is no long unsupported rod.
+    # HIT's ground and flight photographs show two full-width insulated motor
+    # housings. The short cast neck sits within their cheeks. The published
+    # 716.1 mm locates axes, not the length of an exposed cylindrical link.
     g.revolve(face,Z,[(.973,.479),(.995,.546),(1.076,.574),(1.139,.548)],
               "chassis",40)
-    g.revolve(face,Z,[(1.12,.487),(1.170,.574),(1.226,.618),(1.552,.618),
-              (1.657,.529),(1.708,.446)],"fabric",36,fabric=True)
-    g.hoop(face+Z*1.630,Z,.557,.512,.052,"silver",36)
-    p=face+Z*1.682
-    m=face+Vector((.48,0,2.048))
-    n=Vector(cross)-X*.418
-    for a,b,r0,r1 in ((p,m,.455,.433),(m,n,.430,.444)):
-        d=b-a
-        g.revolve(a,d,[(0,r0*.93),(.115*d.length,r0),(.84*d.length,r1),
-                  (d.length,r1*.92)],"fabric",24,fabric=True)
-    g.hoop(m.lerp(n,.63),n-m,.456,.416,.078,"seam",28)
+    g.revolve(face,Z,[(1.116,.51),(1.19,.63),(1.29,.72),(1.80,.72),
+              (1.98,.65),(2.12,.52)],"fabric",36,fabric=True)
+    g.hoop(face+Z*1.31,Z,.73,.69,.053,"hem",36)
+    g.hoop(face+Z*1.93,Z,.675,.625,.055,"silver",36)
+    p=face+Vector((.04,0,2.015))
+    n=Vector(cross)-X*.28-Z*.23
+    axis=n-p
+    g.revolve(p,axis,[(0,.49),(.12*axis.length,.56),(.28*axis.length,.53),
+              (.65*axis.length,.50),(.84*axis.length,.61),(axis.length,.61)],
+              "fabric",32,fabric=True)
+    g.hoop(p+axis*.52,axis,.509,.47,.053,"hem",28)
+    for side in (-1,1):
+        g.tube(n+Y*(side*.36),Vector(cross)-X*.08+Y*(side*.36),.165,"paint",20)

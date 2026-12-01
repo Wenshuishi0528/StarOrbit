@@ -434,6 +434,7 @@ export class DockingRecorder {
         'command_brake',
         'assistance_enabled',
         'contact_speed_limit_m_s',
+        'contact_angle_limit_deg',
       ],
     ];
     for (const sample of this.samples) {
@@ -464,6 +465,7 @@ export class DockingRecorder {
         !!command.brake,
         sample.context.assistanceEnabled ?? sample.rules?.assistanceEnabled ?? true,
         sample.context.contactSpeed ?? sample.rules?.contactSpeed ?? DOCKING_LIMITS.captureSpeed,
+        sample.context.contactAngle ?? sample.rules?.contactAngle ?? DOCKING_LIMITS.captureAngle,
       ]);
     }
     rows.push(['# events'], ['event_time_s', 'type', 'message_key', 'detail_json']);

@@ -285,14 +285,14 @@ test('unrestricted flight records null caps and actual randomized initial condit
   assert.doesNotMatch(trendSVG(record.samples, session.state.time), /NaN|Infinity/);
 });
 
-test('manual contact report uses the saved speed threshold and omits disabled teaching checks', () => {
+test('manual contact report keeps the saved physical gates, including attitude', () => {
   const metrics = captureMetrics({
     velocity: [0, -0.4, 0],
     attitude: [0, 0, 0],
     rules: { assistanceEnabled: false, contactSpeed: 0.5 },
   });
   const rows = captureRows(metrics);
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 7);
   assert(rows.every((row) => row.pass));
   assert.equal(rowFor(rows, '相对速度').limit, 0.5);
   assert.equal(rowFor(rows, '相对速度').inclusive, true);
@@ -307,5 +307,7 @@ test('manual contact report uses the saved speed threshold and omits disabled te
     flightSpeedLimited: false,
   });
   assert.match(reportRow(html, '相对速度'), /≤ 0\.500/);
-  assert.doesNotMatch(html, /<td>姿态误差/);
+  assert.match(reportRow(html, '姿态误差'), /≤ 5/);
+  const legacy = { ...metrics, captureChecks: { distance: true, lateral: true, speed: true } };
+  assert.equal(captureRows(legacy).length, 3);
 });

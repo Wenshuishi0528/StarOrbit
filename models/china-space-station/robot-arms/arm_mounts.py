@@ -8,6 +8,7 @@ X,Y,Z=(Vector(v) for v in ((1,0,0),(0,1,0),(0,0,1)))
 COUPLER_SEPARATION=1.62
 TH_TREES=("Small_cylinder","Shoulder",*TH_SMALL_COVERS)
 WT_TREES=("WT_Airlock_outer_fixed_platform",)
+TH_RACK_TREES=("UD_FIXED_UNION_TH_AFT","TH_V22_LOWER_STEPPED_COVER_L","TH_V22_LOWER_STEPPED_COVER_R")
 
 
 def aligned(name,collection,parent,pose,empty):
@@ -18,12 +19,12 @@ def aligned(name,collection,parent,pose,empty):
     return obj
 
 
-def contact(spec,surfaces,code,pose):
+def contact(spec,surfaces,code,pose,support=None):
     station=Matrix.Translation(Vector(spec["anchor"]))@Quaternion(Vector(spec["rotation"][:3]),spec["rotation"][3]).to_matrix().to_4x4()
     local=station@pose
     outward=station.to_3x3()@Z
     inv=local.inverted_safe()
-    trees=[surfaces[k] for k in (TH_TREES if code=='TH' else WT_TREES)]
+    trees=[surfaces[k] for k in (support or (TH_TREES if code=='TH' else WT_TREES))]
     def skin(x,y):
         # The foot lands vertically on the host even when the passive dock is tilted.
         origin=local@Vector((x,y,-.7))+outward*10
@@ -42,6 +43,13 @@ def home(root,spec,code,pose,master,which,geom,empty,surfaces,back):
     site["interfaceType"]="fixed" if code=="TH" else "typeI"
     site["powerDataInterface"]=True
     site["module"]=code
+    site["stationPhase"]="initial-stow"
+    site["worksiteRole"]="initialBase" if which=="BASE" else "stowBerth"
+    site["placementBasis"]="user-preserved" if code=="TH" else "documented-section" if which=="BASE" else "simulation-shared"
+    if code=="WT" and which=="PARK":
+        # A teaching assignment, not identification of a flight-lettered site.
+        site["worksiteRole"]="stowAndWalk"
+        site["walkSurveyGroup"]="WT-small-four"
     if which=="BASE":
         master.parent=site
         master.matrix_basis=Matrix.Identity(4)
@@ -78,7 +86,9 @@ def coupler(root,palette,Geometry,empty,spec,surfaces):
     theta=math.radians(root["taskPoses"]["couplerRack"][0])
     pose=Matrix.Translation(position)@Matrix.Rotation(theta,4,"Z")
     dock=aligned("CSS_COUPLER_DOCK",coll,root,pose,empty)
-    dock["phase"]="trainingMount"
+    dock["phase"]="onOrbit"
+    dock["placementBasis"]="user-requested"
+    dock["hostSurface"]="UD_FIXED_UNION_TH_AFT"
     piece=aligned("CSS_COUPLER",coll,root,pose,empty)
     piece["largeToSmallSeparation"]=COUPLER_SEPARATION
     piece["powerDataInterface"]=True
@@ -103,7 +113,7 @@ def coupler(root,palette,Geometry,empty,spec,surfaces):
     # shoes from behind; neither the ledges nor the guide walls project into
     # the axial extraction volume. The smaller adaptor is clear between them.
     holder=Geometry("CSS_COUPLER_RACK",dock,(0,0,0),coll,palette)
-    skin=contact(spec,surfaces,"TH",pose)
+    skin=contact(spec,surfaces,"TH",pose,TH_RACK_TREES)
     for sign in (-1,1):
         x=sign*1.49
         for y in (-.31,.31):

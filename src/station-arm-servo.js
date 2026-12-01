@@ -17,82 +17,132 @@ function difference(p, q, target, attitude) {
 }
 const norm2 = (a) => a.reduce((sum, x) => sum + x * x, 0);
 
+function boundedCorrection(q, joints, bounds, jacobian, error) {
+  let columns = jacobian,
+    delta = dampedStep(columns, error, 0.012),
+    atLimit = false;
+  // A joint at a speed or travel bound can still move back from that bound.
+  // Recompute the correction on the remaining bearings for an outward request.
+  for (let round = 0; delta && round < joints.length; round++) {
+    let changed = false;
+    for (let i = 0; i < joints.length; i++) {
+      const outward =
+        (q[i] <= bounds[i].lo + 1e-7 && delta[i] < 0) ||
+        (q[i] >= bounds[i].hi - 1e-7 && delta[i] > 0);
+      if (!outward || !columns[i].some(Boolean)) continue;
+      if (columns === jacobian) columns = jacobian.slice();
+      columns[i] = [0, 0, 0, 0, 0, 0];
+      changed = true;
+      if (q[i] <= joints[i].min + 1e-7 || q[i] >= joints[i].max - 1e-7) atLimit = true;
+    }
+    if (!changed) break;
+    delta = dampedStep(columns, error, 0.012);
+  }
+  if (!delta) return null;
+  // Scale all joint increments together up to the first bound. Independent
+  // clipping changes the optical motion's direction near a singularity.
+  const degrees = delta.map(radToDeg);
+  let step = 1;
+  for (let i = 0; i < degrees.length; i++) {
+    const d = degrees[i];
+    if (d !== 0) step = Math.min(step, ((d > 0 ? bounds[i].hi : bounds[i].lo) - q[i]) / d);
+  }
+  return {
+    next: q.map((v, i) => clamp(v + step * degrees[i], bounds[i].lo, bounds[i].hi)),
+    constrained: columns !== jacobian || step < 1,
+    atLimit,
+  };
+}
+
 // Resolved-rate control follows the actual optical centre. Only the current
 // joint branch is used; holding a key never starts a distant IK solution.
-export function servoStep(forward, joints, start, axes, seconds, fine = false) {
+export function servoStep(
+  forward,
+  joints,
+  start,
+  axes,
+  seconds,
+  fine = false,
+  referenceBasis,
+  columnsAt
+) {
   const dt = clamp(seconds, 0, 0.12),
     scale = fine ? 0.2 : 1;
   const unit = (k) => (Number.isFinite(axes?.[k]) ? clamp(axes[k], -1, 1) : 0);
-  const linear = new Vector3(unit('right'), unit('up'), -unit('forward')).clampLength(0, 1);
-  const spin = new Vector3(unit('pitch'), unit('yaw'), -unit('roll')).clampLength(0, 1);
+  // Optical coordinates look down -Z. The launch installation frame has its
+  // longitudinal axis along +Y and +Z outward; rotations pivot about the eye.
+  const linear = referenceBasis
+    ? new Vector3(unit('right'), unit('forward'), unit('up'))
+    : new Vector3(unit('right'), unit('up'), -unit('forward'));
+  const spin = referenceBasis
+    ? new Vector3(unit('pitch'), unit('roll'), unit('yaw'))
+    : new Vector3(unit('pitch'), unit('yaw'), -unit('roll'));
+  linear.clampLength(0, 1);
+  spin.clampLength(0, 1);
   if (!dt || (!linear.lengthSq() && !spin.lengthSq())) return { angles: start, moved: false };
   const initial = forward(start),
     p0 = position(initial),
     r0 = rotation(initial);
-  const target = p0.clone().add(linear.applyQuaternion(r0).multiplyScalar(0.22 * dt * scale));
-  const attitude = r0.clone(),
+  const basis = referenceBasis || r0;
+  const displacement = linear.applyQuaternion(basis).multiplyScalar(0.22 * dt * scale);
+  const finalAttitude = r0.clone(),
     turn = spin.length();
   if (turn)
-    attitude.multiply(
-      new Quaternion().setFromAxisAngle(spin.normalize(), degToRad(14) * dt * scale * turn)
+    finalAttitude.premultiply(
+      new Quaternion().setFromAxisAngle(
+        spin.normalize().applyQuaternion(basis),
+        degToRad(14) * dt * scale * turn
+      )
     );
-  const want = difference(p0, r0, target, attitude),
+  const want = difference(p0, r0, p0.clone().add(displacement), finalAttitude),
     size = norm2(want),
     eps = 0.035,
     rate = 35 * dt;
-  let q = start.slice(),
-    atLimit = false;
-  for (let iteration = 0; iteration < 5; iteration++) {
-    const here = forward(q),
-      p = position(here),
-      r = rotation(here);
-    const error = difference(p, r, target, attitude);
-    if (norm2(error) < size * 0.00001) break;
-    const columns = joints.map((_, i) => {
-      const next = q.slice();
-      next[i] += eps;
-      const frame = forward(next);
-      return difference(p, r, position(frame), rotation(frame)).map((x) => x / degToRad(eps));
-    });
-    let delta = dampedStep(columns, error, 0.012);
-    if (!delta) break;
-    // Once a joint reaches a stop, solve again with its column removed so
-    // a redundant seventh or fourteenth axis can take over.
-    for (let round = 0; round < joints.length; round++) {
-      let changed = false;
-      for (let i = 0; i < joints.length; i++)
-        if (
-          columns[i].some(Boolean) &&
-          ((q[i] <= joints[i].min + 1e-5 && delta[i] < 0) ||
-            (q[i] >= joints[i].max - 1e-5 && delta[i] > 0))
-        ) {
-          columns[i].fill(0);
-          changed = true;
-          atLimit = true;
-        }
-      if (!changed) break;
-      delta = dampedStep(columns, error, 0.012);
-      if (!delta) break;
+  const bounds = joints.map((joint, i) => ({
+    lo: Math.max(joint.min, start[i] - rate),
+    hi: Math.min(joint.max, start[i] + rate),
+  }));
+  let atLimit = false,
+    fallback = null;
+  // Only shorten the command if a joint actually saturated. Select a shorter
+  // motion on the requested optical axis before accepting off-axis drift.
+  for (const gain of [1, 0.5, 0.25, 0.125]) {
+    const target = p0.clone().addScaledVector(displacement, gain),
+      attitude = r0.clone().slerp(finalAttitude, gain);
+    let q = start,
+      here = initial,
+      constrained = false;
+    for (let iteration = 0; iteration < 5; iteration++) {
+      const p = position(here),
+        r = rotation(here),
+        error = difference(p, r, target, attitude);
+      if (norm2(error) < size * gain * gain * 0.00001) break;
+      const columns =
+        columnsAt?.(q, here, reachWeight) ||
+        joints.map((_, i) => {
+          const next = q.slice();
+          next[i] += eps;
+          const frame = forward(next);
+          return difference(p, r, position(frame), rotation(frame)).map((x) => x / degToRad(eps));
+        });
+      const correction = boundedCorrection(q, joints, bounds, columns, error);
+      if (!correction) break;
+      constrained ||= correction.constrained;
+      atLimit ||= correction.atLimit;
+      if (correction.next.every((n, i) => Math.abs(n - q[i]) < 1e-7)) break;
+      q = correction.next;
+      here = forward(q);
     }
-    if (!delta) break;
-    const next = q.map((v, i) => {
-      const requested = v + radToDeg(delta[i]),
-        joint = joints[i];
-      if (requested < joint.min || requested > joint.max) atLimit = true;
-      return clamp(
-        requested,
-        Math.max(joint.min, start[i] - rate),
-        Math.min(joint.max, start[i] + rate)
-      );
-    });
-    if (next.every((n, i) => Math.abs(n - q[i]) < 1e-7)) break;
-    q = next;
+    const got = difference(p0, r0, position(here), rotation(here));
+    const fraction = got.reduce((sum, v, i) => sum + v * want[i], 0) / size;
+    const drift = norm2(got.map((v, i) => v - fraction * want[i])) / size;
+    if (fraction >= 0.1 && drift <= (0.22 * fraction + 0.015) ** 2) {
+      fallback ||= q;
+      if (drift <= (0.02 * fraction + 0.002) ** 2) return { angles: q, moved: true };
+    }
+    if (!constrained || q === start) break;
   }
-  const end = forward(q),
-    got = difference(p0, r0, position(end), rotation(end));
-  const fraction = got.reduce((sum, v, i) => sum + v * want[i], 0) / size;
-  const drift = norm2(got.map((v, i) => v - fraction * want[i])) / size;
-  if (fraction < 0.1 || drift > (0.22 * fraction + 0.015) ** 2)
-    return { reason: atLimit ? 'joint-limit' : 'singular-pose', moved: false };
-  return { angles: q, moved: true };
+  return fallback
+    ? { angles: fallback, moved: true }
+    : { reason: atLimit ? 'joint-limit' : 'singular-pose', moved: false };
 }

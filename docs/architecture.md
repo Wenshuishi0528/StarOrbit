@@ -1,6 +1,6 @@
 # 系统架构与状态边界
 
-适用版本 v1.84。作者 Wenshuishi。
+适用版本 v1.87。作者 Wenshuishi。
 
 本页说明当前源码的模块关系、状态归属和修改时需要保留的边界，按子系统组织。具体能力见[产品范围](product-scope.md)，字段见[数据格式与本机接口](formats.md)，操作见[使用手册](../使用说明.md)，执行结果见[验证指南](verification.md)。这里的结构描述不代表某一批已经完成运行验收。
 
@@ -63,7 +63,11 @@ Giuffrida 等为 Φ-Sat-1 的 CloudScout 云量分类器做了板级测试。输
 | --- | --- | --- |
 | 启动、站体装配、主循环 | `src/app.js`、`assembly.js`、`runtime-assets.js` | 模板模块、转轴、比例、启动恢复顺序；不能让首帧覆盖已保存翼角；新的全屏或模态视图要登记到帧分派表 |
 | 时间推进 | `sim-clock.js`、`simulation.js` | 多字段的播放、暂停交还和自绘视图推进只经共用函数；会话与场景恢复仍直接写字段 |
-| 空间站机械臂 | `station-arm.js`、`station-arm-rig.js`、`station-arm-kinematics.js`、`station-arm-operations.js` | 从实际装配树读取抓点、挂架和七轴链。以活动支撑端为约束求解关节路径，交接时切换锚点，组合时由大臂带动小臂。工位、两端锁合、组合和相机按舱体实例保存。[结构与来源](station-arms.md) |
+| 舱外作业入口 | `station-work-entry.js` | 机械臂、转位、出舱与近站驾驶共用主输入。首次点击即预留工作台，资源加载完成后再检查当前任务。 |
+| 航天员 | `station-eva.js`、`station-eva-motion.js`、`station-eva-environment.js` | 从装配实例提取真实舱门及其局部米制坐标，用舱体、扶手、翼面和机械臂三角网格约束人体扫掠。角色与选装脚架分根，锁靴后使用真实机械臂自由端的变换。[使用方法](../使用说明.md#航天员出舱) |
+| 舱段转位 | `station-transposition.js`、`station-transposition-clearance.js` | 预演克隆当前舱段或历史构型。专用双关节与七轴大臂分别驱动同一装配接口。在同一次确认操作中迁移实验舱并保存两侧接口和随舱设备。[工况与依据](station-arms.md#整舱转位) |
+| 空间站机械臂 | `station-arm.js`、`station-arm-frames.js`、`station-arm-servo.js`、`station-arm-operations.js`、`station-arm-pair.js` | 从装配树读取固定发射基准、舱面适配器和两条七轴链。按所选坐标系与关节组求解自由端位姿，检查扫过的路径，再更新关节、锁合和支撑状态。各舱实例独立保存。[结构与来源](station-arms.md) |
+| 腕摄与相机搬运引导 | `station-arm-guidance.js`、`station-arm-camera-guide.js` | 取当前自由端的真实镜头坐标给出方向修正，按视线、接口和占用情况筛选附近抓点。搬运引导从相机归属、停泊锁和对位测量推导当前动作，和手动操作共用规划与锁紧事务。 |
 | 按需加载 | `lazy-data.js`、各数据的加载函数、`build.mjs` | 启动可达模块不能静态导入按需数据；加载失败不缓存；单文件版保持离线 |
 | 轨道、时间与总体状态 | `simulation.js`、`orbit.js`、`gp-orbit.js`、`dfh1-history.js` | 有效期、坐标转换、历史与现代分支、事件求解和预报边界 |
 | 任务注册与模型切换 | `missions.js`、`mission-controller.js`、`mission-package.js`、`mission-library.js` | 模型轴向、能力开关、轨道归属、镜头记忆及异步切换 |

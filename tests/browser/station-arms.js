@@ -6,6 +6,11 @@ export async function inspectStationArms(page, { captures = null, reload = true 
   const by = (id) => page.locator('#' + id);
   const panel = by('stationArmWindow');
   const waitFor = (fn, value) => page.waitForFunction(fn, value, { timeout: 120000 });
+  const enableManual = async () => {
+    if (!(await by('armCargoManual').evaluate((el) => el.open)))
+      await by('armCargoManual').locator('summary').click();
+    await by('armTraining').check();
+  };
   const snapshot = async (name) => {
     if (!captures) return;
     await page.evaluate(async () => {
@@ -19,15 +24,18 @@ export async function inspectStationArms(page, { captures = null, reload = true 
     });
     await page.screenshot({ path: captures + '/' + name + '.png' });
   };
-  const open = async () => {
+  const showPanel = async () => {
     await waitFor(() => !!window.viewer?.sim?.stationArms);
     if (await by('welcomeDialog').evaluate((el) => el.open)) await by('skipTour').click();
     const fold = page.locator('[aria-controls="settings-assembly"]');
     if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
     await by('openStationArm').click();
     await panel.waitFor({ state: 'visible' });
+  };
+  const open = async () => {
+    await showPanel();
     await by('armModePayload').click();
-    await by('armTraining').check();
+    await enableManual();
   };
   const align = async () => {
     await by('armAlign').click();
@@ -38,8 +46,99 @@ export async function inspectStationArms(page, { captures = null, reload = true 
     );
   };
   const action = async (state) => {
-    await by('armAction').click();
+    const small = (await by('armSelect').inputValue()) === 'TH_WENTIAN';
+    if (small) {
+      // Interrupt the actual GLB jaw on an animation frame between its stops.
+      // Close/reload during pickup, then request double-arm Home during release.
+      const grabbing = state === 'held';
+      await page.evaluate(
+        (buttonId) =>
+          new Promise((resolve, reject) => {
+            const lab = window.viewer.sim.api.groups.TH_WENTIAN;
+            const jaw = lab.getObjectByName('ARM_WT_GRIP_1');
+            const { closure, restPosition } = jaw.userData;
+            const axis = closure.findIndex((v) => Math.abs(v) > 0.000001);
+            const start = performance.now();
+            document.getElementById('armAction').click();
+            function observe() {
+              const fraction =
+                (jaw.position.getComponent(axis) - restPosition[axis]) / closure[axis];
+              if (fraction > 0.03 && fraction < 0.97) {
+                if (buttonId === 'armClose') {
+                  const notice = document.getElementById('armNotice'),
+                    closing = notice.textContent,
+                    select = document.getElementById('armSelect');
+                  select.value = 'TH';
+                  select.dispatchEvent(new Event('change', { bubbles: true }));
+                  if (!closing || notice.textContent !== closing) {
+                    reject(Error('Changing the viewed arm misreported the active jaw stroke'));
+                    return;
+                  }
+                }
+                document.getElementById(buttonId).click();
+                resolve();
+              } else if (performance.now() - start > 15000) {
+                reject(Error('The Wentian jaw never began its physical stroke'));
+              } else requestAnimationFrame(observe);
+            }
+            requestAnimationFrame(observe);
+          }),
+        grabbing ? 'armClose' : 'armHome'
+      );
+      if (grabbing) {
+        const saved = await page.evaluate(() =>
+          JSON.parse(localStorage.getItem('starorbit-station-arms-v1'))
+        );
+        const grip = saved.TH_WENTIAN.transfer;
+        check(grip?.from === 'rack' && grip.progress > 0 && grip.progress < 1, 'Mid-grip save');
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await showPanel();
+        await by('armSelect').selectOption('TH');
+        await waitFor(() => {
+          const memory = JSON.parse(localStorage.getItem('starorbit-station-arms-v1'));
+          return memory.TH_WENTIAN?.payloadAt === 'held' && !memory.$operations?.job;
+        });
+        check(
+          await page.evaluate(
+            () => !window.viewer.sim.api.groups.TH_WENTIAN.getObjectByName('StationArmExercise')
+          ),
+          'The background grab exposed the hidden training kit'
+        );
+        await by('armSelect').selectOption('TH_WENTIAN');
+        await by('armModePayload').click();
+        await enableManual();
+      } else {
+        await waitFor(() => {
+          const { motion, parked } = document.getElementById('stationArmWindow').dataset;
+          return motion === 'idle' && parked === 'true';
+        });
+      }
+    } else await by('armAction').click();
     await waitFor((s) => document.querySelector('#stationArmWindow').dataset.payload === s, state);
+    if (small)
+      check(
+        await page.evaluate((to) => {
+          const lab = window.viewer.sim.api.groups.TH_WENTIAN;
+          const payload = lab.getObjectByName('StationArmCameraPayload');
+          const held = to === 'held';
+          const parent = held ? 'ARM_WT_TIP' : 'StationArmFixture_' + to;
+          const parked = document.getElementById('stationArmWindow').dataset.parked === 'true';
+          return (
+            payload?.parent.name === parent &&
+            [1, 2, 3].every((i) => {
+              const jaw = lab.getObjectByName('ARM_WT_GRIP_' + i);
+              const { restPosition, closure } = jaw.userData;
+              return jaw.position
+                .toArray()
+                .every(
+                  (v, k) =>
+                    Math.abs(v - restPosition[k] - (held || parked ? closure[k] : 0)) < 0.0001
+                );
+            })
+          );
+        }, state),
+        'Wentian camera and all three jaws must agree with the active payload or parking berth.'
+      );
   };
   const installed = {};
   // The default solar tracking follows the current UTC time. Exercise the
@@ -61,13 +160,18 @@ export async function inspectStationArms(page, { captures = null, reload = true 
     ['TH_WENTIAN', 'B'],
   ]) {
     await by('armSelect').selectOption(id);
-    await by('armTraining').check();
+    await enableManual();
     check((await by('armJoint').locator('option').count()) === 7, id + ' should have seven joints');
     check(await by('armAction').isDisabled(), id + ' should start out of alignment');
     check(await by('armInstalled').isDisabled(), 'No camera is installed yet');
     if (id === 'TH') {
       await by('armTool').click();
       check((await panel.getAttribute('data-view')) === 'tool', 'End-effector view did not open');
+      // OrbitControls updates the pose immediately. Ray picking reads the
+      // camera world matrix published by the next rendering frame.
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      );
       check(
         await page.evaluate(() => {
           const { api, tracker } = window.viewer.sim;
@@ -97,6 +201,8 @@ export async function inspectStationArms(page, { captures = null, reload = true 
       const orbited = await cameraPosition();
       check(Math.hypot(...initial.map((v, i) => v - orbited[i])) > 0.05, 'Cannot orbit the tool');
     }
+    if (!(await by('armJointDetails').evaluate((el) => el.open)))
+      await by('armJointDetails').locator('summary').click();
     await by('armJoint').selectOption('6');
     const before = Number(await by('armAngle').inputValue());
     await by('armPlus').click();
@@ -165,7 +271,7 @@ export async function inspectStationArms(page, { captures = null, reload = true 
     await open();
     for (const [id, { destination, pan }] of Object.entries(installed)) {
       await by('armSelect').selectOption(id);
-      await by('armTraining').check();
+      await enableManual();
       check((await panel.getAttribute('data-payload')) === destination, id + ' lost its payload');
       await by('armInstalled').click();
       check(Number(await by('armPan').inputValue()) === pan, 'Camera aim did not survive reload');
@@ -181,13 +287,13 @@ export async function inspectStationArms(page, { captures = null, reload = true 
     await by('TH_FORWARD').selectOption('TH');
     await open();
     await by('armSelect').selectOption('TH_FORWARD');
-    await by('armTraining').check();
+    await enableManual();
     check(
       (await panel.getAttribute('data-payload')) === 'rack',
       'A second Tianhe inherited another camera'
     );
     await by('armSelect').selectOption('TH');
-    await by('armTraining').check();
+    await enableManual();
     check(
       (await panel.getAttribute('data-payload')) === 'A',
       'Original camera was overwritten by another arm'
@@ -252,7 +358,7 @@ export async function inspectStationArms(page, { captures = null, reload = true 
     await by('rightN').press('Tab');
     await open();
     await by('armSelect').selectOption('TH_WENTIAN');
-    await by('armTraining').check();
+    await enableManual();
     await by('armReset').click();
     await by('armAlign').click();
     await waitFor(() => document.querySelector('#armNotice').hasAttribute('data-error'));
@@ -261,11 +367,25 @@ export async function inspectStationArms(page, { captures = null, reload = true 
       'Blocked route should name the obstructing wing'
     );
     check(await by('armAction').isDisabled(), 'A blocked route must not allow capture');
-    await by('armClose').click();
+    await by('armOpenWing').click();
     check(
-      Number(await by('rightN').inputValue()) === -45,
-      'The arm moved the user’s array without an instruction'
+      (await by('target').inputValue()) === 'TH' &&
+        Number(await by('rightN').inputValue()) === -45 &&
+        (await by('right').evaluate((el) => el === document.activeElement)),
+      'Obstruction shortcut must focus the actual wing and preserve its angle'
     );
+    await by('rightN').fill('0');
+    await by('rightN').press('Tab');
+    await by('armResumeAfterWings').click();
+    check(
+      (await by('armSelect').inputValue()) === 'TH_WENTIAN' &&
+        (await panel.getAttribute('data-job')) === 'payload' &&
+        (await by('armCargoManual').evaluate((el) => el.open)) &&
+        (await by('armTraining').isChecked()),
+      'Returning from the wing lost the arm, task or manual controls'
+    );
+    await align();
+    await by('armClose').click();
   }
   return installed;
 }

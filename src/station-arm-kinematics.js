@@ -37,30 +37,36 @@ function halton(index, base) {
   return r;
 }
 
-// Solve (J Jᵀ + λ² I)y = e. The damping keeps the local correction finite
-// when a folded or extended arm loses an instantaneous degree of freedom.
+// Solve (J Jᵀ + λ² I)y = e by Cholesky factorization. The damped matrix is
+// symmetric positive definite even for redundant or locally singular chains.
+const lowerGram = new Float64Array(36),
+  sixAxisSolution = new Float64Array(6);
 export function dampedStep(columns, error, damping) {
-  const n = 6;
-  const m = error.map((v, i) => [
-    ...error.map((_, j) =>
-      columns.reduce((s, col) => s + col[i] * col[j], i === j ? damping * damping : 0)
-    ),
-    v,
-  ]);
-  for (let i = 0; i < n; i++) {
-    let pivot = i;
-    for (let k = i + 1; k < n; k++) if (Math.abs(m[k][i]) > Math.abs(m[pivot][i])) pivot = k;
-    [m[i], m[pivot]] = [m[pivot], m[i]];
-    const d = m[i][i];
-    if (Math.abs(d) < 1e-12) return null;
-    for (let j = i; j <= n; j++) m[i][j] /= d;
-    for (let k = 0; k < n; k++)
-      if (k !== i) {
-        const v = m[k][i];
-        for (let j = i; j <= n; j++) m[k][j] -= v * m[i][j];
-      }
+  lowerGram.fill(0);
+  for (const column of columns)
+    for (let i = 0; i < 6; i++)
+      for (let j = 0; j <= i; j++) lowerGram[6 * i + j] += column[i] * column[j];
+  for (let i = 0; i < 6; i++) {
+    const row = 6 * i;
+    lowerGram[row + i] += damping * damping;
+    for (let j = 0; j <= i; j++) {
+      let entry = lowerGram[row + j];
+      for (let k = 0; k < j; k++) entry -= lowerGram[row + k] * lowerGram[6 * j + k];
+      if (i === j) {
+        if (!(entry > 1e-12)) return null;
+        lowerGram[row + j] = Math.sqrt(entry);
+      } else lowerGram[row + j] = entry / lowerGram[6 * j + j];
+    }
+    let rhs = error[i];
+    for (let j = 0; j < i; j++) rhs -= lowerGram[row + j] * sixAxisSolution[j];
+    sixAxisSolution[i] = rhs / lowerGram[row + i];
   }
-  return columns.map((col) => col.reduce((s, v, j) => s + v * m[j][n], 0));
+  for (let i = 5; i >= 0; i--) {
+    let rhs = sixAxisSolution[i];
+    for (let j = i + 1; j < 6; j++) rhs -= lowerGram[6 * j + i] * sixAxisSolution[j];
+    sixAxisSolution[i] = rhs / lowerGram[6 * i + i];
+  }
+  return columns.map((column) => column.reduce((sum, v, i) => sum + v * sixAxisSolution[i], 0));
 }
 export function createArmKinematics(rig) {
   const { joints, mobile, tip, baseTip } = rig;
@@ -92,7 +98,7 @@ export function createArmKinematics(rig) {
     return out.copy(chain).multiply(end);
   }
   const fk = new Matrix4();
-  function solve(goal, start, { limit = 6, seeds = 32 } = {}) {
+  function solve(goal, start, { limit = 6, seeds = 32, precise = false } = {}) {
     desired.setFromMatrixPosition(goal);
     destinationRotation.setFromRotationMatrix(goal);
     const candidates = [
@@ -115,7 +121,7 @@ export function createArmKinematics(rig) {
         const sign = turn.w < 0 ? -1 : 1;
         v.set(turn.x * sign, turn.y * sign, turn.z * sign);
         const a = 2 * Math.atan2(v.length(), Math.abs(turn.w));
-        if (gap.length() < 0.003 && a < 0.0015) {
+        if (gap.length() < (precise ? 0.001 : 0.003) && a < (precise ? 0.000035 : 0.0015)) {
           if (solutions.every((other) => angleDistance(q, other) > 1.5)) solutions.push(q);
           break;
         }
@@ -158,5 +164,25 @@ export function createArmKinematics(rig) {
     const tip = forward(q);
     return [...frames.map((n) => n.clone()), tip];
   }
-  return { base, forward, points, solve, localGoal, mobileWorld };
+  // Instantaneous twist about each physical bearing, at any chosen tool or
+  // camera point. Holding the wrist reverses the moving side of every joint.
+  function jacobian(q, support, supportEnd, toolPoint, angularWeight, linearScale = 1) {
+    forward(q, fk);
+    const mobile = support.clone().multiply((supportEnd === 'wrist' ? fk : base).clone().invert());
+    const sign = supportEnd === 'wrist' ? -1 : 1;
+    return joints.map((joint, i) => {
+      tempM.multiplyMatrices(mobile, frames[i]);
+      axis.copy(joint.axis).transformDirection(tempM).multiplyScalar(sign);
+      point.setFromMatrixPosition(tempM).sub(toolPoint).cross(axis).multiplyScalar(linearScale);
+      return [
+        point.x,
+        point.y,
+        point.z,
+        axis.x * angularWeight,
+        axis.y * angularWeight,
+        axis.z * angularWeight,
+      ];
+    });
+  }
+  return { base, forward, points, solve, localGoal, mobileWorld, jacobian };
 }

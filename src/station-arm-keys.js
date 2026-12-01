@@ -1,27 +1,29 @@
 import { PILOT_CODES, PILOT_KEY_AXES, pilotAxes } from './pilot-controls.js';
+import { t } from './i18n.js';
 
 // Jog the selected joint once per tap or at a fixed cadence when held. Browser
 // key repeat varies by device; use the same simulation clock as the arm.
 export function connectArmKeys(dialog, inputs, actions) {
   let hold = null;
   let fine = false;
+  let rotating = false;
   const down = new Set(),
     pointers = new Map(),
     pad = new Map();
   let changed = false;
   const commands = [
-    ['forward', '前进'],
-    ['up', '上移'],
-    ['back', '后退'],
-    ['left', '左移'],
-    ['down', '下移'],
-    ['right', '右移'],
-    ['yawLeft', '左转'],
-    ['pitchUp', '抬头'],
-    ['yawRight', '右转'],
-    ['rollLeft', '左滚'],
-    ['pitchDown', '低头'],
-    ['rollRight', '右滚'],
+    ['forward', '前进', '+Y'],
+    ['back', '后退', '−Y'],
+    ['left', '左移', '−X'],
+    ['right', '右移', '+X'],
+    ['down', '下移', '−Z'],
+    ['up', '上移', '+Z'],
+    ['pitchDown', '低头', '−X'],
+    ['pitchUp', '抬头', '+X'],
+    ['yawLeft', '左转', '+Z'],
+    ['yawRight', '右转', '−Z'],
+    ['rollLeft', '左滚', '−Y'],
+    ['rollRight', '右滚', '+Y'],
   ];
   function heldCodes() {
     return new Set([...down, ...pointers.values()]);
@@ -58,7 +60,7 @@ export function connectArmKeys(dialog, inputs, actions) {
     displayHeld();
     if (!down.size && !pointers.size) persist();
   }
-  for (const [command, label] of commands) {
+  for (const [command] of commands) {
     const code = PILOT_CODES[command],
       button = document.createElement('button');
     const key = document.createElement('kbd'),
@@ -66,7 +68,6 @@ export function connectArmKeys(dialog, inputs, actions) {
     button.type = 'button';
     button.dataset.pilot = command;
     key.textContent = code.slice(3);
-    caption.dataset.copy = label;
     button.append(caption, key);
     button.setAttribute('aria-keyshortcuts', code.slice(3));
     inputs.armPilot.querySelector('.arm-pilot-pad').append(button);
@@ -97,28 +98,61 @@ export function connectArmKeys(dialog, inputs, actions) {
       hold = { id, direction, delay: 0.32 };
     }
   }
-  function keys(open) {
+  function refreshPad() {
+    const launch = inputs.armBasis.value === 'launch';
+    commands.forEach(([command, label, axis], index) => {
+      const button = pad.get(PILOT_CODES[command]);
+      button.firstElementChild.textContent = launch
+        ? t(index < 6 ? '沿 {axis}' : '绕 {axis}', { axis })
+        : t(label);
+      button.hidden = index >= 6 !== rotating;
+    });
+    const hints = rotating ? ['W/S', 'A/D', 'Q/E'] : ['H/N', 'J/L', 'I/K'];
+    const labels = rotating
+      ? launch
+        ? ['X', 'Z', 'Y']
+        : ['俯仰', '偏航', '滚转']
+      : launch
+        ? ['±Y', '∓X', '∓Z']
+        : ['前后', '左右', '上下'];
+    Array.from(inputs.armPilotKeys.children).forEach((item, i) => {
+      item.firstElementChild.textContent = hints[i];
+      item.lastElementChild.textContent = t(labels[i]);
+    });
+  }
+  function setPad(rotation) {
+    release();
+    rotating = rotation;
+    inputs.armTranslate.setAttribute('aria-pressed', String(!rotation));
+    inputs.armRotate.setAttribute('aria-pressed', String(rotation));
+    refreshPad();
+  }
+  inputs.armTranslate.onclick = () => setPad(false);
+  inputs.armRotate.onclick = () => setPad(true);
+  function keys(open, focus = true) {
+    release();
     inputs.armKeyPanel.hidden = !open;
     inputs.armKeys.setAttribute('aria-expanded', String(open));
+    if (open) {
+      inputs.armKeyPanel.closest('.arm-rail').scrollTop = 0;
+      if (focus) inputs.armHideKeys.focus({ preventScroll: true });
+    } else if (focus) inputs.armKeys.focus({ preventScroll: true });
   }
   inputs.armKeys.onclick = () => keys(inputs.armKeyPanel.hidden);
+  inputs.armHideKeys.onclick = () => keys(false);
   dialog.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     fine = e.shiftKey;
-    if (e.key === 'Escape' && !inputs.armKeyPanel.hidden) {
-      e.preventDefault();
-      keys(false);
-      inputs.armViewport.focus({ preventScroll: true });
+    if (!inputs.armKeyPanel.hidden) {
+      if (e.key === 'Escape' || e.code === 'Slash' || e.code === 'F1' || e.code === 'KeyK') {
+        e.preventDefault();
+        keys(false);
+      }
       return;
     }
     if (e.target.closest('input, select, textarea, [contenteditable="true"]')) return;
-    if (
-      e.code === 'Space' &&
-      e.target.closest('button') &&
-      (e.target.closest('button') === inputs.armPause || inputs.armPause.disabled)
-    )
-      return;
+    if (e.code === 'Space' && e.target.closest('button, summary')) return;
     if (actions.piloting() && PILOT_KEY_AXES[e.code]) {
       e.preventDefault();
       if (!e.repeat && !down.has(e.code)) {
@@ -174,11 +208,12 @@ export function connectArmKeys(dialog, inputs, actions) {
   });
   return {
     close() {
-      release();
-      keys(false);
+      setPad(false);
+      keys(false, false);
       fine = false;
     },
     release,
+    refreshPad,
     tick(dt) {
       drive(dt);
       if (!hold || actions.releasing()) return;

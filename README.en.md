@@ -6,13 +6,13 @@
 
 [**Launch in your browser**](https://wenshuishi0528.github.io/StarOrbit/) · [Download a published portable release](https://github.com/Wenshuishi0528/StarOrbit/releases/latest) · [User manual (Chinese)](使用说明.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
-**Author: Wenshuishi · Current source: v1.84 · Original content: [CC BY-NC 4.0](LICENSING.md)**
+**Author: Wenshuishi · Current source: v1.87 · Original content: [CC BY-NC 4.0](LICENSING.md)**
 
 StarOrbit runs in a browser and combines a self-made China Space Station model with orbital motion, solar arrays, spacecraft attitude, Earth and the sky. It includes spacecraft imports, main-scene piloting, free flight, docking training and observation photography tools, with exploration extending to ground roaming, the Solar System and interstellar travel.
 
 Right-click an object in the Xuntian finder or ground telescope to read its history and observing notes. The sky image browser also includes a reference index searchable by name, catalogue number or sky region.
 
-It is intended for space enthusiasts, educational demonstrations and scene creation. Start by watching the station move through day and night, then assemble modules, undock a ship, find a pass or compose an image with the Xuntian telescope. The interface supports Chinese, English, Russian and French. Public orbital and astronomical sources support the calculations; data and models are described below.
+It is intended for space enthusiasts, educational demonstrations and scene creation. Start by watching the station move through day and night, then assemble or relocate modules, fly outside in a Feitian suit, undock a ship, find a pass or compose an image with the Xuntian telescope. The interface supports Chinese, English, Russian and French. Public orbital and astronomical sources support the calculations; data and models are described below.
 
 ![China Space Station, independent Xuntian, orbital readings and ground track](docs/hero.jpg)
 
@@ -54,7 +54,7 @@ First use defaults to detailed 8K overall quality, the enhanced 16K Milky Way an
 | --- | --- | --- |
 | Observe spacecraft | China Space Station, Dong Fang Hong 1, per-mission orbits and attitude, custom GLB spacecraft | [Missions and spacecraft](使用说明.md#任务与航天器) |
 | Assemble the station | Port-based assemblies, repeated modules, constrained array axes and geometric illumination with occlusion | [Assembly](使用说明.md#空间站组合), [solar arrays](使用说明.md#太阳翼与受光) |
-| Operate the station arms | Grapple fixtures, transfer support, couple the two arms, drive from the wrist camera and stow both arms in one action. An optional exercise lets you install an external camera | [Robotic arms](使用说明.md#机械臂作业) |
+| Operate the station arms | Drive from the wrist camera, find a nearby fixture, transfer support or couple both arms. Follow the guided camera transfer to either mount and press Home to stow both arms | [Robotic arms](使用说明.md#机械臂作业) |
 | Explore orbits | Time control, ground tracks, sunlight and eclipses, apsides and equator crossings | [Time and events](使用说明.md#时间轨迹与事件) |
 | Pilot and fly | Main navball RCS/SAS, Shenzhou and Tianzhou undocking and return, separate docking workbench | [Three piloting modes](#three-piloting-modes) |
 | Ground and Solar System | Ground movement, terrain, dated sky, geographic search and linked planetary views | [Ground and Solar System](使用说明.md#地表观测与太阳系) |

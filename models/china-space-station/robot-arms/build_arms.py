@@ -42,13 +42,15 @@ SPECS = {
     "TH": {
         # The Mac V11 placement centres the folded booms below the small barrel.
         # Hu Fig. 5's resource-section operational berth is a separate worksite.
-        "anchor": (32.30, -3.575, -7.52), "rotation": (0, 1, 0, math.pi),
+        "anchor": (32.30, -3.575, -7.20), "rotation": (0, 1, 0, math.pi),
         # The matched boom spans are inferred. With both offset terminal stacks
         # the reconstructed chain extends to the published 10.37 m overall span.
         "boom": 21.95, "boom_r": .69, "housing": .99, "elbow_span": 3.05,
         "extension": 2.75, "offset": 2.05, "rise": 3.18, "roll": 2.10, "face": .48,
-        "sites": {"rack": (-9, 10, 3.5), "A": (-17, 10, 3.5), "B": (-25, 10, 3.5),
-                  "transit": (10, 6.2, 12.2),"couplerRack":(11.8,2.0,2.08)},
+        # Keep the three camera seats at their hull positions after lowering
+        # the arm by 0.32 model units. Its local +Z points away from the hull.
+        "sites": {"rack": (-9, 10, 3.82), "A": (-17, 10, 3.82), "B": (-25, 10, 3.82),
+                  "transit": (10, 6.2, 12.2),"couplerRack":(-18.,1.575,5.45)},
     },
     "WT": {
         "anchor": (49.7, -7.55, -6.0), "rotation": (1, 0, 0, math.pi / 2),
@@ -56,7 +58,8 @@ SPECS = {
         # offsets, 387 mm elbow offset, 716.1 mm terminal dimension. Five units/metre.
         "boom": 10.4, "boom_r": .46, "housing": .70, "elbow_span": 1.935,
         "extension": 2.15, "offset": 2.15, "rise": 3.5805, "roll": 1.71, "face": .36,
-        "fold": (0,-11,0,0,0,-47,0),
+        # Both terminals stow normally to the same flat side of the airlock.
+        "fold": (0,0,0,0,0,0,0),
         "sites": {"rack": (13.5, 3, .8), "A": (16.5, 6, 1.6), "B": (18, 1.5, .8), "transit": (8.5, 2.3, 8.0)},
     },
 }
@@ -93,6 +96,8 @@ def make_materials():
         "silvercloth": material("Core_end_silver_grey_thermal_shield", (.61,.635,.652), .23,.63),
         "hem": material("Core_end_thermal_hem", (.67,.68,.68), .20,.65),
         "wire": material("Core_end_stainless_cable", (.38,.40,.39), .79,.38),
+        "flagRed": material("Mengtian_painted_flag_red", (.64,.016,.024), .02,.79),
+        "flagYellow": material("Mengtian_painted_flag_yellow", (.98,.72,.014), .02,.75),
     }
 
 
@@ -312,13 +317,15 @@ def create_arm(code, palette,surfaces):
     poses = task_poses(spec)
     if not big:
         # Rotate clear beneath Tianhe's neutral solar wing before unfolding.
-        poses["clear"] = [-95,0,0,0,0,0,0]
+        poses["clear"] = [-51.18375,-1.06974,-47.1081,12.47812,-10.89585,-7.19319,9.11682]
     fold=spec.get("fold",(0,)*7)
     root["taskPoses"]={k:[round(a-b,5) for a,b in zip(values,fold)] for k,values in poses.items()}
     # Use the same paired IK state to finish coupling and begin the transfer.
     # Angles are offsets from the visible controls' folded zero pose.
     meeting=MENGTIAN_COMBINED_ROUTE[0]
     root["taskPoses"]["rendezvous"]=meeting[:7] if big else meeting[7:]
+    if not big:
+        root["rendezvousApproach"]=[[-73.45126,27.86205,-9.57861,-10.79068,-28.91676,-31.79898,-44.91287]]
     root["foldAnglesDeg"]=fold
     root["stationOrigin"] = spec["anchor"]
     axis_angle = spec["rotation"]
@@ -339,6 +346,10 @@ def create_arm(code, palette,surfaces):
     xyz = [Vector(pos) for pos in (
         (0,0,roll), (sx,0,high), (sx,sy,high), (sx+length,sy,high),
         (sx,sy+elbow,high), (sx,width,high), (0,width,roll))]
+    if not big:
+        # The yaw axes extend along X. Their bearings can sit inboard on the
+        # same axis line without changing FK or either 2.08 m link span.
+        xyz[1].x = xyz[5].x = 1.12
     parent, prev = moving, Vector((0,0,0))
     joints = []
     for index, (origin, axis, limits) in enumerate(zip(xyz, AXES, LIMITS)):
@@ -575,7 +586,7 @@ def main():
             else:
                 bpy.ops.wm.read_factory_settings(use_empty=True)
                 palette=make_materials()
-                surfaces=housing_surfaces(shells,(*arm_mounts.TH_TREES,*arm_mounts.WT_TREES))
+                surfaces=housing_surfaces(shells,(*arm_mounts.TH_TREES,*arm_mounts.WT_TREES,*arm_mounts.TH_RACK_TREES))
                 roots=[create_arm(code,palette,surfaces) for code in SPECS]
                 arm_mounts.coupler(roots[0],palette,Geometry,empty,SPECS["TH"],surfaces)
                 roots.extend(create_worksites(shells,Geometry,empty,palette))

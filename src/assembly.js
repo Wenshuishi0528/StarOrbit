@@ -60,6 +60,22 @@ export function replaceAttachment(input, id, type) {
   return describeAssembly(next).slots;
 }
 
+// A relocation transfers one existing laboratory between two ports of the same
+// core. Work from one graph so the source cannot be removed before validating
+// the destination, including on nested stations.
+export function laboratoryRelocation(input, coreId, type) {
+  const assembly = describeAssembly(input);
+  if (assembly.byId.get(coreId)?.type !== 'TH' || !['WT', 'MT'].includes(type))
+    return { ok: false, reason: 'invalid-configuration' };
+  const sourcePort = portId(coreId, 'TH_FORWARD');
+  const destPort = portId(coreId, type === 'WT' ? 'TH_WENTIAN' : 'TH_MENGTIAN');
+  const ports = { sourcePort, destPort };
+  if (assembly.slots[sourcePort] !== type)
+    return { ...ports, ok: false, reason: 'wrong-forward-module' };
+  if (assembly.slots[destPort]) return { ...ports, ok: false, reason: 'side-occupied' };
+  return { ...ports, ok: true, slots: { ...assembly.slots, [sourcePort]: '', [destPort]: type } };
+}
+
 export function attachmentPort(meta, type) {
   const ports = meta.modules[type].ports;
   return matrix(ports[type === 'TH' ? 'TH_AFT' : Object.keys(ports)[0]]);

@@ -30,8 +30,12 @@ export default [
         // Replaced by build.mjs at bundle time.
         __WEB_BUILD__: 'readonly',
         __GROUND_PATCH_WORKER__: 'readonly',
+        __STATION_EVA_PANEL__: 'readonly',
+        __STATION_EVA_STYLE__: 'readonly',
         __STATION_ARM_STYLE__: 'readonly',
         __STATION_ARM_PANEL__: 'readonly',
+        __STATION_TRANSPOSITION_PANEL__: 'readonly',
+        __STATION_TRANSPOSITION_STYLE__: 'readonly',
         __TELEMETRY_WORKLET_SOURCE__: 'readonly',
         __CITY_TERRAIN_WORKER__: 'readonly',
         __ELEVATION_WORKER__: 'readonly',

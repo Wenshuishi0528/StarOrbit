@@ -47,8 +47,69 @@ export async function inspectWristDrive(page, captures) {
     (await visibleKits()) === 0 && !(await by('armTraining').isChecked()),
     'Entering a task silently deployed equipment'
   );
+  await by('armCargoManual').locator('summary').click();
   await by('armTraining').check();
   check((await visibleKits()) >= 4, 'Camera and three physical fixtures did not appear');
+  await by('armCapturePanel').locator('summary').click();
+  await by('armCaptureTarget').selectOption('TH:camera');
+  await by('armViewport').focus();
+  await page.keyboard.press('KeyG');
+  check(
+    (await by('stationArmWindow').getAttribute('data-payload')) === 'rack' &&
+      (await by('armNotice').getAttribute('data-error')) !== null,
+    'Parked wrist grabbed a remote camera'
+  );
+  await by('armAlign').click();
+  await runIdle();
+  await by('armViewport').focus();
+  await page.keyboard.press('Digit7');
+  await page.keyboard.press('KeyD');
+  await by('armWrist').click();
+  await by('armViewport').focus();
+  await page.keyboard.press('KeyN');
+  await by('armCaptureTarget').selectOption('TH:camera');
+  await wait(() => document.querySelector('#armCaptureStatus').hasAttribute('data-ready'));
+  check(!(await by('armCaptureArmed').isChecked()), 'Selecting camera armed automatic capture');
+  await by('armCaptureArmed').check();
+  check(
+    (await by('armCaptureError').isVisible()) &&
+      Number.parseFloat(await by('armCaptureRoll').textContent()) > 0.1,
+    'Camera captured without a measurable initial roll offset'
+  );
+  if (captures)
+    await page.screenshot({ path: captures + '/arm-capture-console.png', scale: 'css' });
+  await by('armViewport').focus();
+  await page.keyboard.down('KeyH');
+  try {
+    await wait(() => document.querySelector('#stationArmWindow').dataset.payload === 'held');
+  } finally {
+    await page.keyboard.up('KeyH');
+  }
+  await runIdle();
+  check(
+    !(await by('armCaptureArmed').isChecked()) && !(await by('armCaptureTarget').inputValue()),
+    'Successful capture kept its previous target armed'
+  );
+  await by('armAlign').click();
+  await runIdle();
+  await by('armCaptureTarget').selectOption('TH:camera');
+  await by('armCaptureArmed').uncheck();
+  check(
+    (await by('armCaptureNow').getAttribute('aria-keyshortcuts')) === 'G',
+    'Manual capture lost its shortcut when automatic capture was off'
+  );
+  await by('armCapturePanel').locator('summary').click();
+  await by('armExternal').click();
+  await by('armViewport').focus();
+  await page.keyboard.press('KeyG');
+  await wait(() => document.querySelector('#stationArmWindow').dataset.payload === 'A');
+  await runIdle();
+  check(
+    !(await by('armCaptureTarget').inputValue()),
+    'An explicit G capture must survive folding the panel and changing view, then clear its target'
+  );
+  await by('armHome').click();
+  await runIdle();
   await by('armClose').click();
   check((await visibleKits()) === 0, 'Leaving the task left teaching hardware visible');
   check(
@@ -70,6 +131,15 @@ export async function inspectWristDrive(page, captures) {
     await by('armWrist').click();
     await by('armDeploy').click();
     await runIdle();
+    await by('armTranslate').click();
+    check(
+      (await by('armPilotPad').locator('button:visible').count()) === 6,
+      'Translation pad size'
+    );
+    check(
+      await by('armPilotPad').locator('[data-pilot="yawLeft"]').isHidden(),
+      'Rotation group exposed on translation pad'
+    );
     check(
       await by('armDeploy').isHidden(),
       id + ' failed to deploy ' + (await by('armNotice').innerText())
@@ -98,6 +168,12 @@ export async function inspectWristDrive(page, captures) {
     check(
       Math.hypot(...[12, 13, 14].map((i) => stopped.eye[i] - end.eye[i])) < 0.09,
       id + ' did not stop on release'
+    );
+    await by('armRotate').click();
+    check((await by('armPilotPad').locator('button:visible').count()) === 6, 'Rotation pad size');
+    check(
+      (await by('armPilotKeys').textContent()).includes('W/S'),
+      'Footer still shows translation keys'
     );
     const a = await pose();
     await by('armPilot').locator('[data-pilot="yawLeft"]').focus();

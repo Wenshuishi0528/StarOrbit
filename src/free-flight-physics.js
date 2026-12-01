@@ -13,6 +13,7 @@ import { stepAttitudeDynamics } from './attitude-dynamics.js';
 import { pilotSas } from './pilot-controls.js';
 import {
   DOCKING_RATE,
+  SHENZHOU_CONTACT,
   dockingEuler,
   hcwDerivative,
   hcwStep,
@@ -29,16 +30,20 @@ const DEG = Math.PI / 180;
 // contact speed. These conservative teaching values are not SZ/TZ certification.
 export const FREE_FLIGHT_LIMITS = Object.freeze({
   capturePlane: 0.35,
-  captureLateral: 0.3,
-  captureSpeed: 0.2,
+  captureLateral: SHENZHOU_CONTACT.lateral,
+  captureSpeed: SHENZHOU_CONTACT.speed,
   captureLateralSpeed: 0.05,
-  captureAngle: 3,
+  captureAngle: SHENZHOU_CONTACT.angle,
   captureAngularSpeed: 0.2 * DEG,
 });
 export const freeFlightLimits = FREE_FLIGHT_LIMITS;
 export const FREE_FLIGHT_DOCKING_RANGES = Object.freeze({
-  captureLateral: Object.freeze({ min: 0.05, max: 1, step: 0.01 }),
-  captureAngle: Object.freeze({ min: 0.5, max: 15, step: 0.5 }),
+  captureLateral: Object.freeze({ min: 0.05, max: SHENZHOU_CONTACT.lateral, step: 0.01 }),
+  captureAngle: Object.freeze({
+    min: SHENZHOU_CONTACT.minAngle,
+    max: SHENZHOU_CONTACT.angle,
+    step: 0.5,
+  }),
   captureSpeed: Object.freeze({ min: 0.02, max: 0.5, step: 0.01 }),
   captureLateralSpeed: Object.freeze({ min: 0.005, max: 0.3, step: 0.005 }),
   captureAngularSpeed: Object.freeze({ min: 0.05 * DEG, max: 3 * DEG, step: 0.05 * DEG }),
@@ -82,9 +87,10 @@ function rcsValues(source = FREE_FLIGHT_RCS_DEFAULTS, clamp = false) {
 }
 const rcsFor = (ship) => ship.rcs ?? FREE_FLIGHT_RCS_DEFAULTS;
 function dockingValues(source = FREE_FLIGHT_LIMITS, clamp = false) {
-  if (!source || typeof source !== 'object') invalid();
+  if (!source || typeof source !== 'object' || Array.isArray(source)) invalid();
   const values = { capturePlane: FREE_FLIGHT_LIMITS.capturePlane };
-  if (source.capturePlane != null && source.capturePlane !== values.capturePlane) invalid();
+  if (Object.hasOwn(source, 'capturePlane') && source.capturePlane !== values.capturePlane)
+    invalid();
   for (const [key, { min, max }] of Object.entries(FREE_FLIGHT_DOCKING_RANGES)) {
     const value = Object.hasOwn(source, key) ? source[key] : FREE_FLIGHT_LIMITS[key];
     if (!Number.isFinite(value) || (!clamp && (value < min || value > max))) invalid();
@@ -279,13 +285,16 @@ function interfaceMetrics(ship, def, limits = FREE_FLIGHT_LIMITS) {
   const contact =
     ship.status === 'collision' && ship.impact
       ? ship.impact
-      : { lateral, speed, sideSpeed, closing, angle, angularSpeed };
+      : { axial, lateral, speed, sideSpeed, closing, angle, angularSpeed };
+  // A rigidly transformed collar can be a few nanometres behind the sampled
+  // zero plane. Keep genuine back-side approaches out of the capture envelope.
+  const inFront = (contact.axial ?? axial) >= -1e-7;
   const captureChecks = {
     lateral: contact.lateral <= limits.captureLateral,
     speed: contact.speed <= limits.captureSpeed,
     sideSpeed: contact.sideSpeed <= limits.captureLateralSpeed,
-    closing: contact.closing >= 0,
-    angle: contact.angle <= limits.captureAngle,
+    closing: inFront && contact.closing >= 0,
+    angle: contact.angle <= limits.captureAngle + 1e-9,
     angularSpeed: contact.angularSpeed <= limits.captureAngularSpeed,
   };
   const captureReason =
@@ -319,6 +328,7 @@ function interfaceMetrics(ship, def, limits = FREE_FLIGHT_LIMITS) {
     velocityBody: pilot(portVelocity),
     attitudeError,
     captureChecks,
+    inFront,
     captureReady: ship.status !== 'collision' && captureReason === null,
     captureReason,
     collisionReason: ship.collisionReason ?? null,
@@ -473,10 +483,7 @@ function crossingPose(before, after, axialBefore, axialAfter, plane) {
 }
 function collision(ship, reason, metrics) {
   const impact = Object.fromEntries(
-    ['lateral', 'speed', 'sideSpeed', 'closing', 'angle', 'angularSpeed'].map((key) => [
-      key,
-      metrics[key],
-    ])
+    ['axial', ...CAPTURE_REASONS].map((key) => [key, metrics[key]])
   );
   return {
     ...ship,
@@ -616,10 +623,33 @@ export function restoreFreeFlight(input, definitions) {
     !validDate(saved.epoch + saved.elapsed * 1000)
   )
     invalid();
+  // Old saves allowed 1 m and 15 degrees. Preserve their mission and bring only
+  // formerly valid numeric settings into the revised envelope on first load.
+  if (
+    saved.dockingLimits !== undefined &&
+    (!saved.dockingLimits ||
+      typeof saved.dockingLimits !== 'object' ||
+      Array.isArray(saved.dockingLimits))
+  )
+    invalid();
+  const limits = saved.dockingLimits && { ...saved.dockingLimits };
+  for (const [key, previousMax] of [
+    ['captureLateral', 1],
+    ['captureAngle', 15],
+  ]) {
+    const value = limits?.[key];
+    if (
+      Number.isFinite(value) &&
+      value <= previousMax &&
+      value > FREE_FLIGHT_DOCKING_RANGES[key].max
+    ) {
+      limits[key] = FREE_FLIGHT_DOCKING_RANGES[key].max;
+    }
+  }
   const session = createFreeFlight(definitions ?? saved.definitions, {
     epoch: saved.epoch,
     meanMotion: saved.meanMotion,
-    dockingLimits: saved.dockingLimits,
+    dockingLimits: limits,
   });
   const oldDefs = normalizeDefinitions(saved.definitions);
   if (
@@ -674,6 +704,7 @@ export function restoreFreeFlight(input, definitions) {
     if (s.impact != null) {
       if (s.status !== 'collision' || typeof s.impact !== 'object') invalid();
       impact = Object.fromEntries(CAPTURE_REASONS.map((key) => [key, s.impact[key]]));
+      if (Object.hasOwn(s.impact, 'axial')) impact.axial = s.impact.axial;
       if (Object.values(impact).some((value) => !Number.isFinite(value))) invalid();
     }
     if (((s.approach || s.hold) && s.status !== 'free') || (s.approach && s.hold)) invalid();

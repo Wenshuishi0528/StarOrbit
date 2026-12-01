@@ -15,6 +15,17 @@ const maxDelta = (a, b) => Math.max(...a.map((n, i) => Math.abs(n - b[i])));
 const qDelta = new Quaternion(),
   globalAxis = new Vector3(0, 0, 1);
 
+export function deploymentPoses(rig) {
+  const { transit, rendezvous } = rig.poses;
+  const poses = [transit];
+  // A symmetric elbow fold keeps Wentian clear of Tianhe's tracking wings.
+  // The end moves 1.42 m out along the berth normal; wrist roll presents the
+  // foot restraint sideways, leaving room for the astronaut's helmet and pack.
+  if (rig.type === 'WT') poses.push([0, 0, -20, 40, -20, 0, 90]);
+  if (poseArray(rendezvous)) poses.push(transit.map((q, i) => q * 0.65 + rendezvous[i] * 0.35));
+  return poses;
+}
+
 export function readArmRig(group, type) {
   if (!['TH', 'WT'].includes(type)) return null;
   const prefix = 'ARM_' + type;
@@ -246,23 +257,37 @@ function collisionEnvelope(object, stopAt) {
 
 export function createArmExercise(rig, saved, colliders) {
   const { root, tip, type, terminal } = rig;
+  const fold = poseArray(root.userData.foldAnglesDeg) ? root.userData.foldAnglesDeg : zero();
   let angles = zero(),
     payloadAt = 'rack',
     destination = 'A',
     pan = 0,
     tilt = 20,
-    closure = 0,
     transfer = null;
   if (saved?.type === type) {
-    if (poseArray(saved.angles))
-      angles = saved.angles.map((n, i) => clamp(n, rig.joints[i].min, rig.joints[i].max));
+    if (poseArray(saved.angles)) {
+      // Before v1.85 the Wentian display zero included two additional folded
+      // joint angles. Keep the physical pose of a working wrist or payload.
+      const oldFold = poseArray(saved.foldAnglesDeg)
+        ? saved.foldAnglesDeg
+        : type === 'WT'
+          ? [0, -11, 0, 0, 0, -47, 0]
+          : zero();
+      const stowed =
+        saved.angles.every((n) => Math.abs(n) < 1e-6) &&
+        saved.payloadAt !== 'held' &&
+        !saved.transfer;
+      if (!stowed)
+        angles = saved.angles.map((n, i) =>
+          clamp(n + oldFold[i] - fold[i], rig.joints[i].min, rig.joints[i].max)
+        );
+    }
     if (['rack', 'held', 'A', 'B'].includes(saved.payloadAt)) payloadAt = saved.payloadAt;
     if (saved.destination === 'B') destination = 'B';
     if (Number.isFinite(saved.pan)) pan = clamp(saved.pan, -120, 120);
     if (Number.isFinite(saved.tilt)) tilt = clamp(saved.tilt, -45, 75);
     const pending = saved.transfer;
     if (
-      terminal &&
       pending?.from === payloadAt &&
       ((pending.to === 'held' && targets.includes(pending.from)) ||
         (pending.from === 'held' && ['A', 'B'].includes(pending.to))) &&
@@ -298,8 +323,7 @@ export function createArmExercise(rig, saved, colliders) {
       return;
     }
     attach();
-    if (terminal && (transfer || payloadAt === 'held')) applyTerminal();
-    else if (!terminal && heldByCamera()) updateGrip(1);
+    if (heldByCamera()) applyTerminal();
   }
   const movingLinks = rig.joints.map(({ node }) => collisionEnvelope(node, jointsSet));
   if (rig.mobile !== root) movingLinks.push(collisionEnvelope(rig.mobile, jointsSet));
@@ -356,6 +380,13 @@ export function createArmExercise(rig, saved, colliders) {
         ? transfer.progress
         : 1 - transfer.progress
       : Number(payloadAt === 'held');
+    if (!terminal) {
+      // Wentian seats on three matching pins. The camera stays supported
+      // until all three jaws have completed their radial and axial stroke.
+      for (const g of rig.grips) g.node.position.copy(g.origin).addScaledVector(g.shift, amount);
+      rig.mobile.updateWorldMatrix(true, true);
+      return;
+    }
     const phase = terminalPhases(amount);
     terminal.apply(phase);
     if (!transfer || !course || (!teaching && !servicing)) return;
@@ -395,39 +426,33 @@ export function createArmExercise(rig, saved, colliders) {
     const aligned = metres <= 0.08 && degrees <= 7;
     // The action is available in the assisted alignment window. Before the
     // displayed cables tighten, their intended contact must be on the shaft.
-    const seated = terminal ? metres <= 0.001 && degrees <= 0.15 : aligned;
+    const seated = metres <= 0.001 && degrees <= 0.15;
     return { metres, degrees, aligned, seated };
   }
   function capture() {
-    if (transfer || (!teaching && !servicing) || !metrics().seated) return false;
+    if (
+      transfer ||
+      (!teaching && !servicing) ||
+      rig.cameraOwnsWrist?.() === false ||
+      !metrics().seated
+    )
+      return false;
     const to = payloadAt === 'held' ? destination : 'held';
-    if (terminal) {
-      transfer = { from: payloadAt, to, progress: 0 };
-      applyTerminal();
-      return true;
-    }
-    payloadAt = to;
-    attach();
+    transfer = { from: payloadAt, to, progress: 0 };
+    applyTerminal();
     return true;
   }
   function updateGrip(dt) {
-    if (!teaching && !servicing) return false;
-    if (terminal) {
-      if (!transfer || !Number.isFinite(dt) || dt <= 0) return false;
-      transfer.progress = Math.min(1, transfer.progress + dt / 1.45);
-      applyTerminal();
-      if (transfer.progress < 1) return false;
-      payloadAt = transfer.to;
-      transfer = null;
-      attach();
-      return true;
-    }
-    if (!heldByCamera() && rig.cameraOwnsWrist?.() === false) return false;
-    const target = Number(payloadAt === 'held');
-    const value = closure + clamp(target - closure, -dt * 3.2, dt * 3.2);
-    if (value === closure) return;
-    closure = value;
-    for (const g of rig.grips) g.node.position.copy(g.origin).addScaledVector(g.shift, closure);
+    // Older saves can contain a manual grip stroke without a queued program.
+    // Once started, the stroke also finishes with the training hardware hidden.
+    if (!transfer || !Number.isFinite(dt) || dt <= 0) return false;
+    transfer.progress = Math.min(1, transfer.progress + dt / (terminal ? 1.45 : 0.65));
+    applyTerminal();
+    if (transfer.progress < 1) return false;
+    payloadAt = transfer.to;
+    transfer = null;
+    attach();
+    return true;
   }
   function obstruction(withOthers = true) {
     if (servicing && !teaching) course?.sync();
@@ -545,9 +570,24 @@ export function createArmExercise(rig, saved, colliders) {
       });
       if (clearPath) return path;
     }
+    const arm = { rig, task: { probe, angles: start } };
+    if (type === 'WT' && departing) {
+      // After the 14 cm axial unberthing stroke the camera rack lies across
+      // the Tianhe wing. Find a safe elbow path into the bay before crossing.
+      for (const via of deploymentPoses(rig)) {
+        if (maxDelta(via, goal) < tolerance) continue;
+        const first = armPath(arm, via, [], start);
+        if (!first.path) continue;
+        const last = armPath(arm, goal, [], via);
+        if (last.path) {
+          blockedMesh = null;
+          return [...first.path, ...last.path];
+        }
+      }
+    }
     // The stowed solar wing can divide the workspace between two otherwise
     // reachable camera seats. Verify alternate intermediate joint positions.
-    const detour = armPath({ rig, task: { probe, angles: start } }, goal, [], start);
+    const detour = armPath(arm, goal, [], start);
     blockedMesh = detour.blocker || null;
     return detour.path || null;
   }
@@ -572,10 +612,7 @@ export function createArmExercise(rig, saved, colliders) {
     tilt = 20;
     blockedMesh = null;
     attach();
-    if (rig.cameraOwnsWrist?.() !== false) {
-      if (terminal) applyTerminal();
-      else updateGrip(1);
-    }
+    if (rig.cameraOwnsWrist?.() !== false) applyTerminal();
   }
   function heldByCamera() {
     return payloadAt === 'held' || !!transfer;
@@ -584,11 +621,7 @@ export function createArmExercise(rig, saved, colliders) {
     return !!cargo && (teaching || servicing) && payloadAt === 'held';
   }
   putArmPose(rig, angles);
-  if (terminal && heldByCamera()) applyTerminal();
-  else if (!terminal && payloadAt === 'held') {
-    closure = 1;
-    for (const g of rig.grips) g.node.position.copy(g.origin).add(g.shift);
-  }
+  if (heldByCamera()) applyTerminal();
   return {
     rig,
     get fixtures() {
@@ -602,9 +635,6 @@ export function createArmExercise(rig, saved, colliders) {
     },
     setTraining(value) {
       displayCourse(!!value, servicing);
-    },
-    setStructuralWrist(value) {
-      if (!terminal) closure = value;
     },
     setServicing(value) {
       if (servicing !== !!value) displayCourse(teaching, !!value);
@@ -661,6 +691,14 @@ export function createArmExercise(rig, saved, colliders) {
       return null;
     },
     reset,
+    recoverPayload() {
+      // A save without a valid physical support cannot retain a load in
+      // space. Preserve installed fixtures and the camera's commanded aim.
+      if (payloadAt === 'held')
+        payloadAt = transfer?.to === 'A' || transfer?.to === 'B' ? transfer.to : 'rack';
+      transfer = null;
+      attach();
+    },
     updateGrip,
     get transfer() {
       return transfer && { ...transfer };
@@ -669,6 +707,7 @@ export function createArmExercise(rig, saved, colliders) {
       if (!transfer) return '';
       const closing = transfer.to === 'held',
         value = closing ? transfer.progress : 1 - transfer.progress;
+      if (!terminal) return closing ? '正在锁紧接口。' : '正在释放接口。';
       if (value < 0.43) return closing ? '绳索捕获' : '释放捕获索';
       if (value < 0.76) return closing ? '牵引适配器' : '送回安装座';
       return closing ? '机械锁紧' : '解除机械锁紧';
@@ -711,6 +750,7 @@ export function createArmExercise(rig, saved, colliders) {
       return {
         type,
         angles: [...angles],
+        foldAnglesDeg: [...fold],
         payloadAt,
         destination,
         pan,

@@ -229,7 +229,7 @@ const failures = [
   ['speed', { velocity: [0, -0.16, 0] }],
   ['axialClosing', { velocity: [0, 0.01, 0] }],
   ['lateralSpeed', { velocity: [0.051, -0.1, 0] }],
-  ['angle', { quaternion: dockingQuaternion([0, 0, 3.01]) }],
+  ['angle', { quaternion: dockingQuaternion([0, 0, DOCKING_LIMITS.captureAngle + 0.01]) }],
   ['angularSpeed', { angularVelocity: [0, 0, 0.201 * DEG] }],
 ];
 for (const [key, options] of failures)

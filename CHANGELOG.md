@@ -1,5 +1,23 @@
 # Changelog / 更新记录
 
+## v1.87 · 2026-12-02
+
+普通版腕端驾驶分为平移和转动。可选最近可见抓点，跟随腕摄提示对位，或按步骤把相机从货架搬到 A、B 安装座。翼板挡路时可定位对应控制并返回任务。改进七轴及十四轴求解，问天近限位俯仰更连贯。[操作说明](使用说明.md#机械臂作业) · [模型对照](docs/verification.md#v187-机械臂工作台)
+
+The standard arm console separates translation and rotation, offers wrist-relative approach cues, and guides camera transfers between the rack and mounts A and B. A blocked route links to the relevant solar wing. The seven- and fourteen-joint solvers improve wrist control near joint limits.
+
+## v1.86 · 2026-12-02
+
+修复机械臂抓放中途隐藏设备、读档或按 Home 后卡住的问题。航天员在出舱途中可折返或结束作业。问天、梦天转位确认后立即保存舱段和设备，翼面互挡时按实际舱位提示。机械臂、出舱、转位和近站驾驶互斥。神舟、天舟对接仪表可识别接口背面。[验收记录](docs/verification.md#v186-舱外作业复核)
+
+Arm capture and release can continue after hiding the equipment or reloading, and stow commands wait for handover. Crew can turn back during egress. Confirmed lab transfers immediately save the module and its equipment. Clearance messages identify the parked lab. Station workspaces and the flight cockpit now share a single input owner, and the docking display identifies the back of the target port.
+
+## v1.85 · 2026-12-02
+
+普通版新增航天员出舱与整舱转位。问天、天和及各艘神舟可由各自舱门往返，支持背包驾驶、在独立小臂、大臂或组合臂上选装脚限位器、随臂作业和自动回舱。两座实验舱可选择专用机构或天和大臂转至侧口。重建天和出舱口锥形护栏、问天小臂腕部与平行双座。问天小臂可展开取放教学相机，三指锁紧后才带动载荷。校正三舱机械臂适配器，降低天和原位双座，将组合转接件移至后部大柱段下方。可一键接合两臂，用腕部镜头或发射安装系驾驶，选择双臂协同、仅大臂或仅小臂。手动靠近抓点可在可调角度及有限偏移内自动对中。神舟对接也允许小偏差，训练台在纯手动时检查姿态与转速。[操作说明](使用说明.md#机械臂作业) · [模型与接口](docs/station-arms.md#小柱段初始停泊与三舱抓点)
+
+The standard edition adds EVA from Wentian, Tianhe or any installed Shenzhou, with a foldable maneuvering pack, a removable foot restraint on either individual arm or the combined arm, and automatic ingress. Both laboratories can relocate using their dedicated mechanisms or the Tianhe arm. The model updates the Tianhe hatch guard and Wentian wrist and stowage. Wentian’s three fingers close before its teaching camera moves with the arm. This release revises the three modules’ grapple fixtures, lowers Tianhe’s original stowage pair and moves the coupling adapter under its aft barrel. Couple the arms in one command and drive the free end with either arm or both. The console includes standard coordinate frames and bounded near-field capture. Shenzhou docking accepts a small offset and attitude error in both manual and assisted flight.
+
 ## v1.84 · 2026-12-01
 
 修复巡天望远镜两侧太阳翼三角支架转动时斜边闪黑的问题。

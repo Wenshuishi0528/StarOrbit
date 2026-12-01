@@ -1,0 +1,292 @@
+#stationTranspositionWindow {
+  --tp-line: #344c5a;
+  --tp-muted: #afc2ca;
+  --tp-accent: #97e5d1;
+  box-sizing: border-box;
+  width: min(1220px, calc(100vw - 36px));
+  height: min(800px, calc(100dvh - 36px));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--tp-line);
+  border-radius: 12px;
+  background: #101f29;
+  color: #eaf5f6;
+  font: inherit;
+  overflow: hidden;
+}
+#stationTranspositionWindow[open] {
+  display: grid;
+  grid-template:
+    'heading heading' auto 'scene rail' minmax(0, 1fr) 'views rail' auto / minmax(0, 1fr)
+    minmax(305px, 32%);
+}
+#stationTranspositionWindow::backdrop {
+  background: rgb(3 10 16 / 83%);
+}
+#stationTranspositionWindow [hidden] {
+  display: none !important;
+}
+#stationTranspositionWindow :is(h2, h3, p, dl, dd, ol) {
+  margin: 0;
+}
+#stationTranspositionWindow :is(button, select) {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #edf5f5;
+  background: #1a303b;
+  min-width: 0;
+  min-height: 35px;
+  border: 1px solid #48616e;
+  border-radius: 6px;
+  margin: 0;
+  padding: 6px 9px;
+}
+#stationTranspositionWindow select {
+  width: 100%;
+  max-width: 100%;
+  color-scheme: dark;
+}
+#stationTranspositionWindow button:enabled {
+  cursor: pointer;
+}
+#stationTranspositionWindow button:enabled:hover {
+  background: #294653;
+}
+#stationTranspositionWindow button:disabled {
+  opacity: 0.48;
+}
+#stationTranspositionWindow .trans-primary:enabled {
+  background: var(--tp-accent);
+  border-color: #abefdb;
+  color: #0c2b28;
+  font-weight: 650;
+}
+#stationTranspositionWindow .trans-primary:enabled:hover {
+  background: #b5efde;
+}
+#stationTranspositionWindow :focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
+.trans-header {
+  grid-area: heading;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--tp-line);
+}
+#stationTranspositionWindow .trans-header h2 {
+  font-size: 18px;
+  line-height: 1.4;
+}
+.trans-viewport {
+  grid-area: scene;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: #0a141c;
+  overflow: hidden;
+}
+.trans-viewport canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#transBlank {
+  position: absolute;
+  inset: 50% 12px auto;
+  z-index: 1;
+  text-align: center;
+  color: var(--tp-muted);
+  font-size: 14px;
+}
+.trans-cameras {
+  grid-area: views;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  border-top: 1px solid var(--tp-line);
+  padding: 7px 10px;
+}
+#stationTranspositionWindow [data-camera] {
+  min-height: 31px;
+  background: transparent;
+  border-color: transparent;
+}
+#stationTranspositionWindow [data-camera][aria-pressed='true'] {
+  background: #20443f;
+  border-color: #4b8174;
+  color: #def5e9;
+}
+#transPorts {
+  margin-inline-start: auto;
+  color: var(--tp-muted);
+  font-size: 12px;
+}
+.trans-controls {
+  grid-area: rail;
+  min-width: 0;
+  min-height: 0;
+  padding: 15px;
+  overflow: auto;
+  scrollbar-width: thin;
+  border-inline-start: 1px solid var(--tp-line);
+}
+.trans-controls > * + * {
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--tp-line);
+}
+.trans-setup,
+.trans-procedure,
+.trans-commit {
+  display: grid;
+  gap: 9px;
+}
+.trans-setup label,
+.trans-run label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--tp-muted);
+}
+#stationTranspositionWindow :is(.trans-controls p, summary, dt, dd, li) {
+  font-size: 13px;
+  line-height: 1.5;
+}
+#stationTranspositionWindow .trans-controls p {
+  color: var(--tp-muted);
+}
+#stationTranspositionWindow .trans-controls h3 {
+  font-size: 15px;
+}
+#stationTranspositionWindow #transSteps {
+  display: grid;
+  gap: 3px;
+  padding-inline-start: 1.8em;
+}
+#transSteps li {
+  color: #94a8b1;
+  padding-inline-start: 4px;
+}
+#transSteps li[data-done] {
+  color: #abcec1;
+}
+#transSteps li[aria-current='step'] {
+  color: #e4f8f0;
+  font-weight: 650;
+}
+#transSteps li[aria-current='step']::marker {
+  color: var(--tp-accent);
+}
+#transStatus {
+  border-inline-start: 2px solid #528d80;
+  padding-inline-start: 8px;
+}
+#stationTranspositionWindow #transStatus[data-error] {
+  border-color: #d59c58;
+  color: #ffdab4;
+}
+#transStatus:empty {
+  display: none;
+}
+#transProgress {
+  width: 100%;
+  height: 7px;
+  accent-color: var(--tp-accent);
+}
+.trans-run {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 5px;
+}
+.trans-run label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  justify-content: center;
+}
+.trans-run label span {
+  font-size: 11px;
+}
+#stationTranspositionWindow #transSpeed {
+  min-height: 27px;
+}
+#transReadings summary {
+  cursor: pointer;
+  color: #dcebe7;
+}
+#transReadings dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 10px;
+  margin-top: 9px;
+  color: var(--tp-muted);
+}
+#transReadings dd {
+  text-align: end;
+  color: #e4f1ed;
+  font-variant-numeric: tabular-nums;
+}
+#transConfirm {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px;
+}
+#transConfirm p {
+  grid-column: 1/-1;
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  #stationTranspositionWindow {
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  #stationTranspositionWindow[open] {
+    grid-template:
+      'heading' auto 'scene' minmax(110px, 0.82fr) 'views' auto 'rail' minmax(150px, 1fr)
+      / minmax(0, 1fr);
+  }
+  .trans-header {
+    padding: 6px 10px;
+  }
+  .trans-cameras {
+    padding: 4px 6px;
+  }
+  .trans-controls {
+    border-inline-start: 0;
+    border-top: 1px solid var(--tp-line);
+    padding: 12px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #stationTranspositionWindow {
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  #stationTranspositionWindow[open] {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 38%);
+  }
+  .trans-header,
+  .trans-cameras {
+    padding: 4px 8px;
+  }
+  #transPorts {
+    display: none;
+  }
+}

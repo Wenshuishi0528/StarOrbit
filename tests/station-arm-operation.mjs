@@ -197,7 +197,7 @@ function verifyRimCollision(task, rig) {
     false,
     'Even a contact just on the flange rim must stop motion'
   );
-  assert.equal(task.blockedMesh, obstacle);
+  assert(task.blockedMesh === obstacle, 'The flange touched ' + task.blockedMesh?.name);
   colliders.pop();
   obstacle.removeFromParent();
   obstacle.geometry.dispose();
@@ -368,6 +368,40 @@ function verifyRelease(task, rig, to) {
   assert(wireState(rig.terminal).every((k) => k.every((v) => v === 0)));
   return task;
 }
+function verifyWentianStroke(task, rig) {
+  const { from, to } = task.transfer,
+    closing = to === 'held',
+    fixture = closing ? task.fixtures[from] : rig.tip;
+  assert.equal(task.payload.object.parent, fixture);
+  assert.equal(task.updateGrip(0.26), false);
+  assert.equal(task.capture(), false);
+  assert.equal(task.move(rig.poses.transit), false);
+  assert.equal(task.payloadAt, from);
+  assert.equal(task.payload.object.parent, fixture);
+  for (const { node, origin, shift } of rig.grips)
+    close(
+      node.position.distanceTo(origin.clone().addScaledVector(shift, closing ? 0.4 : 0.6)),
+      0,
+      'Three fingertips follow their real guided stroke.'
+    );
+  const saved = task.snapshot();
+  task.dispose();
+  task = createArmExercise(rig, saved, colliders);
+  task.setTraining(true);
+  assert.deepEqual(task.snapshot(), saved);
+  assert.equal(task.updateGrip(0.4), true);
+  assert.equal(task.payloadAt, to);
+  rig.root.updateWorldMatrix(true, true);
+  for (const [i, { node }] of rig.grips.entries()) {
+    const pin = task.payload.adapter.getObjectByName('ARM_WT_ADAPTER_LOCK_' + (i + 1));
+    const gap = surfaceGap(node, pin);
+    assert(
+      closing ? gap < 0.0005 : gap > 0.025,
+      'Three real WT jaws must seat on, or clear, their pins: ' + gap
+    );
+  }
+  return task;
+}
 for (const [id, type] of [
   ['TH', 'TH'],
   ['TH_WENTIAN', 'WT'],
@@ -399,7 +433,7 @@ for (const [id, type] of [
   }
   assert(task.metrics().aligned && task.capture());
   if (type === 'TH') task = verifyCapture(task, rig);
-  else assert.equal(rig.terminal, null);
+  else task = verifyWentianStroke(task, rig);
   assert.equal(task.payload.object.parent, rig.tip);
   for (const to of ['A', 'B']) {
     task.setDestination(to);
@@ -408,6 +442,7 @@ for (const [id, type] of [
     moveTo(to);
     assert(task.metrics().aligned && task.capture());
     if (type === 'TH') task = verifyRelease(task, rig, to);
+    else task = verifyWentianStroke(task, rig);
     assert.equal(task.payload.object.parent, task.fixtures[to]);
     const installed = local(task.payload.object);
     moveTo('transit');
@@ -418,7 +453,7 @@ for (const [id, type] of [
     if (to === 'A') {
       moveTo('A');
       assert(task.capture());
-      if (type === 'TH') assert.equal(task.updateGrip(2), true);
+      assert.equal(task.updateGrip(2), true);
     }
   }
   task.point(36, 22);

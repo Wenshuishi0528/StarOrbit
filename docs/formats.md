@@ -1,6 +1,6 @@
 # 数据格式与本机接口
 
-适用版本 v1.84。作者 Wenshuishi。专业版接口核对日期为 2026-11-25。
+适用版本 v1.87。作者 Wenshuishi。专业版接口核对日期为 2026-11-25。
 
 ## 专业版任务与结果
 
@@ -100,7 +100,11 @@ node scripts/pro-mission.mjs lake.json lake-images.csv --images
 
 ## 普通版配置与交换
 
-**机械臂作业。** 浏览器在 `starorbit-station-arms-v1` 中按舱体实例保存七个关节角、教学相机和云台。对象中的 `$operations` 记录当前支撑端、已锁住的抓点、换基顺序、转接件归属，以及运行中的交接步骤。抓点以舱体装配路径和舱内标识组合命名，添加第二个同型号舱段会产生独立状态。早期仅含相机和关节的记录仍可读取。[操作说明](../使用说明.md#机械臂作业)
+**神舟对接容差。** 自由飞行旧任务若使用曾经允许的 5–15° 或 0.30–1 米门限，读取时将超出部分收紧至 5° 和 0.30 米，保留原任务的飞船状态。新门限随下一次任务存档保存。
+
+航天员的飞行、已选气闸和现场安装的脚限位器随当前作业存在。转位预演在内存中运行，确认写回时，同步保存实验舱的装配路径、翼角、教学相机和关联的机械臂记录。[航天员出舱](../使用说明.md#航天员出舱) · [舱段转位](../使用说明.md#舱段转位)
+
+**机械臂作业。** 浏览器在 `starorbit-station-arms-v1` 中按舱体实例保存七个关节角、教学相机和云台。搬运引导复用每台机械臂的 `payloadAt`、`destination` 与 `transfer`，重新打开时从硬件状态恢复。手动捕获的目标和自动捕获开关仅在当次作业有效。对象中的 `$operations` 记录当前支撑端、已锁住的抓点、换基顺序、转接件归属，以及运行中的交接步骤。抓点以舱体装配路径和舱内标识组合命名，添加第二个同型号舱段会产生独立状态。载入旧工位记录时，程序检查适配器布局版本。原抓点已移动或撤除时，重新建立安全的原位支撑。早期仅含相机和关节的记录仍可读取。[操作说明](../使用说明.md#机械臂作业)
 
 **取景器和窗口偏好。** 主画面图源沿用环境设置。首次使用新版巡天时，以原图源初始化；之后巡天的图源、作品及背景保存在 `starorbit-xuntian-sky-v1`。局部作品的空白背景标识为 `blank`。瞄准标记存放于 `starorbit-aim-markers-v1`，按视图记录 `shape`、`size`（6–120 个 CSS 像素）、`color`（六位 RGB）及 `outline`。调整窗口的位置和尺寸沿用 `starorbit-floating-windows-v1`，尺寸按宽屏、窄屏和展开状态分别保存，旧的位置记录仍可读取。
 
@@ -138,7 +142,7 @@ node scripts/pro-mission.mjs lake.json lake-images.csv --images
 | 天气/资源快照 | `format: "tiangong-weather-1"` | `meta` + `base64`；云、极光、轨道分别重新校验 |
 | 太阳影像快照 | `schema: "starorbit-solar-observation"`, `version: 1` | 单波段元数据 + PNG；与天气快照不互通 |
 | 独立自由飞行存档 | 内部记录 `format: 1`，内含 `session.version: 1` | 浏览器本地保存/继续；当前没有用户文件导入导出入口 |
-| 对接训练记录 | `schema.name: "StarOrbit docking training record"`, `schema.version: 1`，另有 CSV | 记录导出和当前会话内回放；没有文件导入恢复训练入口 |
+| 对接训练记录 | `schema.name: "StarOrbit docking training record"`, `schema.version: 1`，另有 CSV | 记录导出和当前会话内回放。接触姿态角随规则、采样和事件保存，CSV 的 contact_angle_limit_deg 使用度 |
 | 观测记录/环境收藏 | 浏览器 IndexedDB/偏好结构 | 软件内恢复；不应把内部数据库 JSON 当成承诺兼容的文件格式 |
 
 ## 通用约定
@@ -313,7 +317,7 @@ image: { mime: "image/png", base64: PNG 字节的标准 Base64 }
 | `selectedId/display/view/cameraTarget` | 当前驾驶对象、显示偏好及镜头 |
 | `checkpoint` | 可恢复的 session 和 selectedId，或空 |
 
-`restoreFreeFlight()` 校验 epoch/时间、定义与飞船兼容、状态 docked/departing/free/collision、位置/速度/单位四元数、RCS/SAS、接触阈值和检查点。近站 position 为 m、velocity 为 m/s、angularVelocity 为 rad/s；RCS 界面参数中的 angularAcceleration/maxAngularRate 则用度。外层 `seed` 与内部 session 的参考历元/平均运动必须一致。
+`restoreFreeFlight()` 校验 epoch/时间、定义与飞船兼容、状态 docked/departing/free/collision、位置/速度/单位四元数、RCS/SAS、接触阈值和检查点。近站 position 为 m、velocity 为 m/s、angularVelocity 为 rad/s；RCS 界面参数中的 angularAcceleration/maxAngularRate 则用度。外层 `seed` 与内部 session 的参考历元/平均运动必须一致。新碰撞记录的 `impact.axial` 以米记录接触瞬间的有符号轴向距离，用于区分接口正面和背面。原有飞行记录仍可载入。
 
 早期单一角阻尼偏好会迁移到飞船 SAS 偏好；不等于所有未来存档版本都可读取。保存失败时可有当前会话内副本，不能保证刷新后恢复。完整迁移需要保留原浏览器数据，勿手工改 key 或覆盖未知结构。
 

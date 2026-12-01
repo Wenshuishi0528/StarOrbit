@@ -23,8 +23,23 @@ export function combinedKinematics(large, small, coupler, supportMatrix) {
     const shoulder = chain(large, q.slice(0, 7), supportMatrix).multiply(coupler.smallFromLarge);
     return chain(small, q.slice(7), shoulder);
   }
-  const weight = 4,
-    eps = 0.15;
+  const weight = 4;
+  function jacobian(q, toolPoint, angularWeight, linearScale = 1) {
+    const big = q.slice(0, 7),
+      little = q.slice(7);
+    const wrist = chain(large, big, supportMatrix).multiply(coupler.smallFromLarge);
+    return [
+      ...large.kin.jacobian(
+        big,
+        supportMatrix,
+        large.supportEnd,
+        toolPoint,
+        angularWeight,
+        linearScale
+      ),
+      ...small.kin.jacobian(little, wrist, small.supportEnd, toolPoint, angularWeight, linearScale),
+    ];
+  }
   function solve(target, start, limit = 7) {
     const seeds = [
       start,
@@ -62,18 +77,7 @@ export function combinedKinematics(large, small, coupler, supportMatrix) {
         stalled = cost >= last * 0.99998 ? stalled + 1 : 0;
         if (stalled > 7) break;
         last = cost;
-        const cols = q.map((n, i) => {
-          const j = q.slice();
-          j[i] = n + eps;
-          const moved = forward(j),
-            ratio = 1 / MathUtils.degToRad(eps);
-          return [
-            ...xyz(moved).sub(p).multiplyScalar(ratio).toArray(),
-            ...orientationDelta(at, moved)
-              .multiplyScalar(ratio * weight)
-              .toArray(),
-          ];
-        });
+        const cols = jacobian(q, p, weight);
         const d = dampedStep(cols, err, cost > 5 ? 0.48 : 0.1);
         if (!d) break;
         const speed = Math.min(1, MathUtils.degToRad(10) / Math.max(1e-7, ...d.map(Math.abs)));
@@ -85,7 +89,7 @@ export function combinedKinematics(large, small, coupler, supportMatrix) {
     }
     return best.sort((a, b) => angleDistance(a, start) - angleDistance(b, start));
   }
-  return { forward, solve };
+  return { forward, solve, jacobian };
 }
 export function pairedSweep(large, small, from, to, commit = false, step = 1.2) {
   const initial = [...large.task.angles, ...small.task.angles],
@@ -112,22 +116,28 @@ export function pairRoute(large, small, kin, target, goalHint, authored) {
   if (
     Array.isArray(authored) &&
     authored.length &&
-    authored.every((q) => Array.isArray(q) && q.length === 14 && q.every(Number.isFinite)) &&
-    frameError(kin.forward(authored.at(-1)), target).aligned
+    authored.every((q) => Array.isArray(q) && q.length === 14 && q.every(Number.isFinite))
   ) {
-    let previous = start;
-    if (
-      authored.every((q) => {
-        const blocked = pairedSweep(large, small, previous, q);
+    const last = kin.forward(authored.at(-1)),
+      error = frameError(last, target);
+    let guide = authored;
+    // A small change to a physical support shifts every tool waypoint. Refit
+    // the taught path in Cartesian space and collision-check the new poses.
+    if (!error.aligned && error.metres <= 0.25 && error.degrees <= 5) {
+      const correction = target.clone().multiply(last.invert());
+      guide = authored.map((q) => kin.solve(correction.clone().multiply(kin.forward(q)), q, 1)[0]);
+    }
+    if (guide.every(Boolean) && frameError(kin.forward(guide.at(-1)), target).aligned) {
+      const path = [];
+      let previous = start;
+      for (const q of guide) {
+        if (angleDistance(previous, q) < 0.008) continue;
+        if (pairedSweep(large, small, previous, q)) break;
+        path.push(q.slice());
         previous = q;
-        return !blocked;
-      })
-    )
-      return {
-        path: authored
-          .filter((q, i) => angleDistance(i ? authored[i - 1] : start, q) > 0.008)
-          .map((q) => q.slice()),
-      };
+      }
+      if (frameError(kin.forward(previous), target).aligned) return { path };
+    }
   }
   const pre = target.clone().multiply(new Matrix4().makeTranslation(0, 0, 0.7));
   let blocker;

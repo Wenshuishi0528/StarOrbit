@@ -129,17 +129,31 @@ const state = (position, velocity, speed = 0.15) => ({ ...free(speed).state, pos
     [0.5, 1, 'docked'],
   ]) {
     let s = state([0, 0.36, 0], [0, -speed, 0], limit);
-    s = setDockingAttitude(s, [30, 20, 10]);
-    s.angularVelocity = [1, 0, 0];
+    s = setDockingAttitude(s, [0, 0, 4]);
     for (let i = 0; i < 10 && s.status === 'flying'; i++) s = stepDocking(s);
     assert.equal(s.status, result);
-    assert.deepEqual(Object.keys(s.contactMetrics.captureChecks), ['distance', 'lateral', 'speed']);
+    assert.equal(s.contactMetrics.captureChecks.angle, true);
     near(s.contactMetrics.captureLimits.captureSpeed, limit);
     assert(s.impactState.rules.assistanceEnabled === false);
   }
   let side = state([0.31, 0, 0], [-1, 0, 0], 2);
   side = stepDocking(side);
-  assert.equal(side.status, 'docked');
+  assert.equal(side.status, 'collision');
+  assert.equal(side.contactMetrics.captureChecks.lateralSpeed, false);
+  const manualContact = (angle, limit) => {
+    const training = free();
+    training.setContactAngle(limit);
+    training.state = setDockingAttitude(
+      { ...training.state, position: [0.2, 0.351, 0], velocity: [0, -0.1, 0] },
+      [0, angle, 0]
+    );
+    training.advance(0.1);
+    return training.state;
+  };
+  assert.equal(manualContact(4.8, 5).status, 'docked');
+  assert.equal(manualContact(4.8, 2).status, 'collision');
+  assert.equal(manualContact(30, 5).contactMetrics.captureChecks.angle, false);
+  assert.throws(() => free().setContactAngle(35));
   let miss = state([1, 2, 0], [0, -1000, 0], 2);
   miss = stepDocking(miss);
   assert.equal(miss.status, 'flying');
@@ -175,6 +189,7 @@ const state = (position, velocity, speed = 0.15) => ({ ...free(speed).state, pos
   s.advance(0.2);
   s.setAssistance(false);
   s.setContactSpeed(0.7);
+  s.setContactAngle(2.5);
   s.advance(0.2);
   const exported = JSON.parse(recorder.exportJSON()),
     first = exported.samples[0],
@@ -183,6 +198,9 @@ const state = (position, velocity, speed = 0.15) => ({ ...free(speed).state, pos
   near(first.rules.contactSpeed, 0.15);
   assert.equal(last.rules.assistanceEnabled, false);
   near(last.rules.contactSpeed, 0.7);
+  near(last.rules.contactAngle, 2.5);
+  near(last.context.contactAngle, 2.5);
+  assert(exported.events.some((e) => e.type === 'contact-angle'));
   assert.equal(last.context.command.angularDamping, false);
   assert(exported.events.some((e) => e.type === 'contact-speed'));
 }

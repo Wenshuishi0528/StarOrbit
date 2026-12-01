@@ -273,13 +273,25 @@ function flyOut() {
     'weak torque guidance must decelerate before overshooting'
   );
   const tuned = setFlightDockingLimits(s, {
-    captureLateral: 0.5,
-    captureAngle: 6,
+    captureLateral: 0.25,
+    captureAngle: 3.5,
     captureSpeed: 0.25,
     captureLateralSpeed: 0.1,
     captureAngularSpeed: Math.PI / 180,
   });
   assert.deepEqual(restoreFreeFlight(tuned).dockingLimits, tuned.dockingLimits);
+  const legacy = restoreFreeFlight({
+    ...tuned,
+    dockingLimits: { ...tuned.dockingLimits, captureAngle: 14, captureLateral: 0.8 },
+  });
+  assert.equal(legacy.dockingLimits.captureAngle, 5);
+  assert.equal(legacy.dockingLimits.captureLateral, 0.3);
+  assert.deepEqual(legacy.ships, restoreFreeFlight(tuned).ships);
+  for (const damaged of ['bad', true, [90], { capturePlane: null }])
+    assert.throws(() => restoreFreeFlight({ ...tuned, dockingLimits: damaged }));
+  assert.throws(() =>
+    restoreFreeFlight({ ...tuned, dockingLimits: { ...tuned.dockingLimits, captureAngle: 45 } })
+  );
   assert.deepEqual(
     s.dockingLimits,
     FREE_FLIGHT_LIMITS,
@@ -535,6 +547,10 @@ function flyOut() {
     return session;
   };
   for (const def of assembly.definitions) {
+    const back = flightMetrics(arrival(def, { axial: -0.1, speed: 0.01 }), def.id);
+    assert.equal(back.captureReady, false, 'Behind the port cannot be ready to capture');
+    assert.equal(back.captureChecks.closing, false);
+    assert.equal(back.captureReason, 'closing');
     const start = arrival(def),
       m = flightMetrics(start, def.id);
     assert(m.captureReady);
@@ -550,7 +566,7 @@ function flyOut() {
     );
     for (const [patch, reason] of [
       [{ speed: 0.23 }, 'speed'],
-      [{ angle: 4 }, 'angle'],
+      [{ angle: 5.2 }, 'angle'],
       [{ spin: (1 * Math.PI) / 180 }, 'angularSpeed'],
     ]) {
       const invalid = steps(arrival(def, patch), 5, {}, assembly.collides),
@@ -572,14 +588,20 @@ function flyOut() {
         hit
       );
     }
+    const nearLimit = steps(arrival(def, { lateral: 0.28, angle: 4.8 }), 12, {}, assembly.collides);
+    assert.equal(
+      nearLimit.ships.find((ship) => ship.id === def.id).status,
+      'docked',
+      def.type + ' captures 28 cm and 4.8 degrees on real collars'
+    );
     const outside = arrival(def, { lateral: FREE_FLIGHT_LIMITS.captureLateral + 0.01 });
     assert(
       !flightMetrics(outside, def.id).captureChecks.lateral,
       'outside the capture ring is not green'
     );
     for (const axis of [0, 1, 2]) {
-      const offAxis = arrival(def, { lateral: 0.49, angle: 5.9, axis, axial: 2, speed: 0.08 });
-      const relaxed = setFlightDockingLimits(offAxis, { captureLateral: 0.5, captureAngle: 6 });
+      const offAxis = arrival(def, { lateral: 0.24, angle: 3.9, axis, axial: 2, speed: 0.08 });
+      const relaxed = setFlightDockingLimits(offAxis, { captureLateral: 0.25, captureAngle: 4 });
       assert(flightMetrics(relaxed, def.id).captureReady);
       const caught = steps(relaxed, 1000, {}, assembly.collides).ships.find(
         (ship) => ship.id === def.id
@@ -587,7 +609,7 @@ function flyOut() {
       assert.equal(
         caught.status,
         'docked',
-        def.type + ' real collars must honor the selected .5 m / 6 degree envelope'
+        def.type + ' real collars must honor the selected .25 m / 4 degree envelope'
       );
       const strict = steps(
         setFlightDockingLimits(offAxis, { captureLateral: 0.1, captureAngle: 1 }),

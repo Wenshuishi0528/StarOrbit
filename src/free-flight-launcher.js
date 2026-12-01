@@ -3,6 +3,7 @@ import { onLanguageChange, t } from './i18n.js';
 import { clockText } from './time-format.js';
 import { savedFlights } from './free-flight-store.js';
 import { flightText } from './flight-controls-copy.js';
+import { canEnterStationWork } from './station-work-entry.js';
 
 export const portNames = {
   TH_FORWARD: '节点前端',
@@ -74,8 +75,10 @@ export function createFlightLauncher(sim, { start, resume }) {
     find('[data-saves]').hidden = !rows.length;
   }
   function open() {
+    if (sim.freeFlight?.active || !canEnterStationWork(sim, 'freeFlight')) return false;
     refresh();
     if (!dialog.open) dialog.showModal();
+    return true;
   }
   function close() {
     if (dialog.open) dialog.close();
@@ -94,5 +97,13 @@ export function createFlightLauncher(sim, { start, resume }) {
     find('[data-info]').textContent = text;
     return true;
   }
-  return { open, close, trigger, showError };
+  return {
+    open,
+    close,
+    trigger,
+    showError,
+    get isOpen() {
+      return dialog.open;
+    },
+  };
 }

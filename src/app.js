@@ -1,5 +1,7 @@
 import { installGuestbook } from './guestbook.js';
+import { installStationEva } from './station-eva-launcher.js';
 import { installStationArmLauncher } from './station-arm-launcher.js';
+import { installStationTranspositionPanel } from './station-transposition-panel.js';
 import { resizeRenderSurface } from './render-surface.js';
 import { installCameraFocus } from './camera-focus.js';
 import { spacecraftLabelNames } from './spacecraft-labels.js';
@@ -39,9 +41,11 @@ import {
   assemblyPresetSlots,
   describeAssembly,
   replaceAttachment,
+  laboratoryRelocation,
   matingTransforms,
   placementMatrices,
 } from './assembly.js';
+import { relocationArmBusy, relocationSignature } from './station-arm-relocation.js';
 import { resumeClock } from './sim-clock.js';
 installSidebar();
 initLanguage();
@@ -155,15 +159,23 @@ const moduleName = (k) =>
     }[k]
   );
 const labs = () => Object.keys(groups).filter((id) => ['WT', 'MT'].includes(types[id]));
+function saveAssembly() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (sim?.helpExampleActive) return;
+  try {
+    localStorage.setItem('tiangong-viewer-v3', JSON.stringify(state));
+  } catch {
+    setText('memoryStatus', '浏览器未允许保存设置，本次修改可能无法在下次打开时恢复。');
+  }
+}
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (sim?.helpExampleActive) return;
-    try {
-      localStorage.setItem('tiangong-viewer-v3', JSON.stringify(state));
-    } catch {}
-  }, 200);
+  saveTimer = setTimeout(saveAssembly, 200);
 }
+window.addEventListener('pagehide', () => {
+  if (saveTimer) saveAssembly();
+});
 function loadState() {
   try {
     const current =
@@ -234,7 +246,7 @@ function renderPorts() {
       fly.dataset.flyPort = id;
       fly.textContent = t('驾驶');
       fly.setAttribute('aria-label', t('驾驶{name}', { name: instanceName(id) }));
-      fly.onclick = () => sim?.freeFlight?.open(id);
+      fly.onclick = () => sim?.freeFlight?.open(id, fly);
       row.append(fly);
     }
     sel.onchange = () => {
@@ -277,8 +289,46 @@ function addInstance(id, type) {
   stage.appendChild(el);
   tags[id] = { el, anchor: new THREE.Vector3(type === 'TH' ? 45 : 40, 0, 13) };
 }
+function commitStationTransposition({ coreId, type, signature }) {
+  if (
+    !ready ||
+    !sim ||
+    sim.sceneBusy ||
+    sim.missions?.busy ||
+    signature !== relocationSignature(state)
+  )
+    return { ok: false, reason: 'station-changed' };
+  const route = laboratoryRelocation(state.slots, coreId, type);
+  if (!route.ok) return route;
+  const { sourcePort: from, destPort: to } = route;
+  if (types[from] !== type || groups[to]) return { ok: false, reason: 'station-changed' };
+  if (relocationArmBusy(sim.stationArms?.relocationSnapshot?.(), coreId, from))
+    return { ok: false, reason: 'arm-busy' };
+  function move() {
+    state.slots = route.slots;
+    // Preserve the actual object, wing rig, label and saved angles while
+    // transferring the instance to the new assembly path.
+    for (const entries of [groups, types, rig, tags, state.angles]) {
+      entries[to] = entries[from];
+      delete entries[from];
+    }
+    groups[to].name = 'instance_' + to;
+    tags[to].el.dataset.instance = to;
+    if (state.target === from) state.target = to;
+    applyConfig();
+    // A confirmed transfer must reach disk in the same event as its arm
+    // equipment. The preview owns the screen, so session autosave is suspended.
+    saveAssembly();
+    return true;
+  }
+  const moved = sim.stationArms?.relocateInstance
+    ? sim.stationArms.relocateInstance(from, to, move)
+    : move();
+  return moved ? { ok: true } : { ok: false, reason: 'station-changed' };
+}
 function applyConfig() {
   if (!ready) return;
+  sim?.eva?.beforeAssembly();
   playing = false;
   $('animate').textContent = t('▶ 演示自转');
   assembly = describeAssembly(state.slots);
@@ -596,6 +646,13 @@ const stationTagPlacer = createSpacecraftLabelPlacer({ stage, root: document });
 //   ownsStage：该视图自己调整共用画布尺寸，主循环不再改动；
 //   tick：该视图自行绘制，需要时用 advanceClock 推进时间。
 const frameOwners = [
+  { active: () => sim?.eva?.active, holdsClock: true, tick: (wall, dt) => sim.eva.tick(dt) },
+  {
+    active: () => sim?.stationTransposition?.active,
+    holdsClock: true,
+    ownsStage: true,
+    tick: (wall, dt) => sim.stationTransposition.tick(dt),
+  },
   {
     active: () => sim?.stationArms?.active,
     tick: (wall, dt) => sim.stationArms.tick(wall, dt),
@@ -742,6 +799,7 @@ async function boot() {
       fit,
       frameModels,
       instanceName,
+      commitStationTransposition,
       isAnimating: () => playing,
       setAnimating: (value) => {
         playing = value;
@@ -758,10 +816,7 @@ async function boot() {
     await sim.missions.restore();
     startupStatus('boot', 'Environment / session restore');
     await installSessionMemory(sim, {
-      saveAssembly: () => {
-        clearTimeout(saveTimer);
-        localStorage.setItem('tiangong-viewer-v3', JSON.stringify(state));
-      },
+      saveAssembly,
       getPlaying: () => playing,
       setPlaying: (v) => {
         playing = v;
@@ -811,6 +866,8 @@ async function boot() {
     await sim.xuntian.restoreRoute();
     sim.cameraFocus.resetAnchor();
     sim.stationArms = installStationArmLauncher(sim);
+    sim.stationTransposition = installStationTranspositionPanel(sim, { templates, meta });
+    sim.eva = installStationEva(sim);
     sim.freeFlight = installFreeFlight(sim, { templates, meta });
     sim.floatingWindows = installFloatingWindows({ t, onLanguageChange });
     sim.skyCultureControls = installSkyCultureControls(sim);

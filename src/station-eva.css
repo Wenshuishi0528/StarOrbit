@@ -1,0 +1,203 @@
+#stationOutsideOps > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+body.station-eva-active :is(#telemetry, #orbitMinimap, #eventTimeline, .toolbar, .caption) {
+  display: none !important;
+}
+#stationOutsideOps .outside-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+#stationOutsideOps .outside-actions button {
+  width: 100%;
+  margin: 0;
+}
+#stationEvaPanel {
+  --eva-muted: #b0c4cc;
+  --eva-line: #3c5561;
+  position: fixed;
+  z-index: 9;
+  top: 90px;
+  right: 12px;
+  width: min(285px, calc(100vw - 24px));
+  max-height: calc(100dvh - 110px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 11px;
+  background: rgb(16 31 41 / 96%);
+  border: 1px solid var(--eva-line);
+  border-radius: 9px;
+  color: #e8f2f2;
+  font: inherit;
+}
+#stationEvaPanel[hidden],
+#stationEvaPanel [hidden] {
+  display: none !important;
+}
+#stationEvaPanel :is(button, select) {
+  margin: 0;
+  min-width: 0;
+  min-height: 30px;
+  font: inherit;
+  font-size: 12px;
+  border: 1px solid #47616e;
+  border-radius: 5px;
+  padding: 4px 7px;
+  line-height: 1.4;
+  background: #1a313c;
+  color: #eaf5f4;
+}
+#stationEvaPanel button:enabled:hover {
+  background: #294852;
+}
+#stationEvaPanel .eva-primary:enabled {
+  background: #94dfca;
+  color: #0e2825;
+  border-color: #a8e9d6;
+  font-weight: 650;
+}
+#stationEvaPanel button:disabled {
+  opacity: 0.43;
+}
+#stationEvaPanel .eva-head,
+.eva-action-row,
+.eva-fine {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#stationEvaPanel .eva-head {
+  justify-content: space-between;
+}
+#stationEvaPanel .eva-head h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+#stationEvaPanel[data-folded] {
+  width: auto;
+  min-width: 155px;
+}
+#stationEvaPanel .eva-head button {
+  background: transparent;
+  border-color: transparent;
+}
+#evaControls {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+#stationEvaPanel .eva-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--eva-muted);
+}
+#stationEvaPanel .eva-action-row {
+  flex-wrap: wrap;
+}
+#stationEvaPanel .eva-action-row button {
+  flex: 1 1 auto;
+}
+#stationEvaPanel p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--eva-muted);
+}
+#stationEvaPanel #evaStatus {
+  border-inline-start: 2px solid #80bba8;
+  padding-inline-start: 7px;
+  color: #d5eae5;
+}
+#stationEvaPanel #evaStatus[data-error] {
+  color: #fad1a5;
+  border-color: #e0a16b;
+}
+.eva-readings {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 6px;
+  color: var(--eva-muted);
+  font-size: 12px;
+}
+.eva-readings output {
+  color: #e6f3ef;
+  font-variant-numeric: tabular-nums;
+}
+#stationEvaPanel details {
+  border: 0;
+  border-top: 1px solid var(--eva-line);
+  margin: 0;
+  padding: 0;
+}
+#stationEvaPanel summary {
+  font-size: 13px;
+  font-weight: 600;
+  padding-top: 7px;
+  cursor: pointer;
+}
+#stationEvaPanel details[open] > :not(summary) {
+  margin-top: 6px;
+}
+#stationEvaPanel .eva-pad {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+#evaPad button {
+  display: flex;
+  justify-content: space-between;
+  touch-action: none;
+  user-select: none;
+}
+#evaPad button[data-held] {
+  background: #29564d;
+  border-color: #97d8c3;
+}
+#stationEvaPanel kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: #c4ded7;
+}
+#stationEvaPanel .eva-fine {
+  font-size: 12px;
+  color: var(--eva-muted);
+}
+#stationEvaPanel input {
+  accent-color: #94dfca;
+}
+body.immersive #stationEvaPanel {
+  top: 12px;
+}
+@media (min-width: 761px) and (max-width: 1200px) {
+  body.station-eva-active:not(.immersive):not(.photo-mode) #stationEvaPanel:not([data-folded]) {
+    inset: 96px auto 20px 16px;
+    width: 306px;
+    max-height: none;
+  }
+  body.station-eva-active:not(.immersive):not(.photo-mode):has(#stationEvaPanel:not([data-folded]))
+    > aside {
+    display: none;
+  }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  #stationEvaPanel,
+  body.immersive #stationEvaPanel {
+    top: auto;
+    right: 8px;
+    left: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 40dvh;
+  }
+  #stationEvaPanel[data-folded] {
+    left: auto;
+    min-width: 145px;
+  }
+}

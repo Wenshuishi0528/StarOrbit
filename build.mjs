@@ -45,6 +45,7 @@ const spacecraftModels = Object.fromEntries(
     .filter(([, x]) => x.asset)
     .map(([id, x]) => [id, packed(x.asset)])
 );
+spacecraftModels.feitianEva = packed('assets/spacecraft/feitian-eva.glb');
 const missionOrbits = Object.fromEntries(
   Object.entries(MISSIONS).map(([id, x]) => [
     id,
@@ -119,8 +120,16 @@ const elevationWorker = await build({
 });
 const appDefine = {
   __GROUND_PATCH_WORKER__: JSON.stringify(groundWorker.outputFiles[0].text),
+  __STATION_EVA_PANEL__: JSON.stringify(fs.readFileSync('src/station-eva.html', 'utf8')),
+  __STATION_EVA_STYLE__: JSON.stringify(fs.readFileSync('src/station-eva.css', 'utf8')),
   __STATION_ARM_STYLE__: JSON.stringify(fs.readFileSync('src/station-arm.css', 'utf8')),
   __STATION_ARM_PANEL__: JSON.stringify(fs.readFileSync('src/station-arm.html', 'utf8')),
+  __STATION_TRANSPOSITION_PANEL__: JSON.stringify(
+    fs.readFileSync('src/station-transposition.html', 'utf8')
+  ),
+  __STATION_TRANSPOSITION_STYLE__: JSON.stringify(
+    fs.readFileSync('src/station-transposition.css', 'utf8')
+  ),
   __WEB_BUILD__: String(web),
   __TELEMETRY_WORKLET_SOURCE__: JSON.stringify(worklet.outputFiles[0].text),
   __CITY_TERRAIN_WORKER__: JSON.stringify(cityWorker.outputFiles[0].text),

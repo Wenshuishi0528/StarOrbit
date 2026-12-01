@@ -141,6 +141,8 @@ export async function installSessionMemory(sim, assembly) {
       sim.helpExampleActive ||
       sim.freeFlight?.active ||
       sim.stationArms?.active ||
+      sim.eva?.active ||
+      sim.stationTransposition?.active ||
       sim.mainFlight?.active ||
       sim.missions?.busy ||
       sim.sceneBusy

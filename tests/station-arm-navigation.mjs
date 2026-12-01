@@ -209,7 +209,7 @@ const camera = position(w.task(th).payload.object),
   originalFixture = position(fig);
 assert.equal(w.ops.inspect(wt, 'TH:TH_BARREL').reason, 'wrong-interface');
 assert.equal(w.ops.inspect(wt, remote).reason, 'out-of-reach');
-go(w, th, 'TH:TH_BARREL');
+go(w, th, 'TH:TH_RESOURCE');
 w.act(th, 'step');
 assert.equal(w.ops.state(th).workingEnd, 'shoulder');
 assert(!w.ops.state(th).cameraAvailable);
@@ -217,9 +217,10 @@ const anchor = position(w.rigs.get(th).tip);
 jog(w, th, 3, 0.1);
 assert(position(w.rigs.get(th).tip).distanceTo(anchor) < 1e-5);
 jog(w, th, 3, -0.1);
-go(w, th, 'TH:TH_NODE');
+go(w, th, th + ':home-base');
 w.act(th, 'step');
 assert.equal(w.ops.state(th).workingEnd, 'wrist');
+w.act(th, 'park');
 go(w, th, wt + ':WT_FORE');
 w.act(th, 'release');
 // Retrace earlier approaches even if the working end released an intermediate
@@ -254,11 +255,35 @@ confirmHome(w, th);
 
 w = world({ TH: { type: 'TH', payloadAt: 'held', angles: [...w.rigs.get(th).poses.rack] } });
 assert.equal(w.ops.command(th, 'combine', wt).reason, 'payload-held');
-assert.equal(w.ops.command(th, 'grapple', 'TH:TH_NODE').reason, 'payload-held');
+assert.equal(w.ops.command(th, 'grapple', 'TH:TH_RESOURCE').reason, 'payload-held');
 assert.equal(w.task(th).payload.object.parent, w.rigs.get(th).tip);
 w.act(th, 'park');
 confirmHome(w, th);
 assert(['A', 'B'].includes(w.task(th).payloadAt));
+
+// v1.84 saved the Wentian rack pose relative to tilted shoulder/wrist
+// bearings. Recover a held camera even without the original outbound trace.
+{
+  const legacy = w.save();
+  legacy.operations.layout = 1;
+  const rack = w.rigs.get(wt).poses.rack;
+  legacy[wt] = {
+    type: 'WT',
+    angles: rack.map((q, i) => q + [0, 11, 0, 0, 0, 47, 0][i]),
+    payloadAt: 'held',
+    pan: 41,
+    tilt: 16,
+  };
+  w = world(legacy, false);
+  assert.deepEqual(w.task(wt).angles, rack);
+  assert.equal(w.task(wt).pan, 41);
+  w = world(w.save(), false);
+  assert.deepEqual(w.task(wt).angles, rack);
+  assert.equal(w.task(wt).payloadAt, 'held');
+  w.act(wt, 'park');
+  confirmHome(w, wt);
+  assert(['A', 'B'].includes(w.task(wt).payloadAt));
+}
 
 w = world();
 w.wings[th].right.rotation.y = -Math.PI / 4;
@@ -275,7 +300,7 @@ assert(w.task(wt).plan(w.rigs.get(wt).poses.rack), 'Retracted right panel opens 
 
 // Serialise halfway through a real lock. The action resumes from its displayed
 // intermediate position; ownership does not change until the operation ends.
-assert(w.ops.command(th, 'grapple', 'TH:TH_NODE').ok);
+assert(w.ops.command(th, 'grapple', 'TH:TH_RESOURCE').ok);
 let steps = 0;
 while (w.ops.snapshot().job?.phase !== 'locking' && steps++ < 600) w.ops.tick(0.4);
 w.ops.tick(0.32);
@@ -325,9 +350,9 @@ confirmHome(w, th);
 
 w = world(double, false);
 w.act(th, 'separate', wt);
-go(w, th, 'TH:TH_BARREL');
+go(w, th, 'TH:TH_RESOURCE');
 w.act(th, 'step');
-assert.equal(w.ops.state(th).base, 'TH:TH_BARREL');
+assert.equal(w.ops.state(th).base, 'TH:TH_RESOURCE');
 w = world(w.save(), false);
 assert(w.ops.parkAll().ok);
 w.finish();
@@ -361,6 +386,82 @@ w.act(th, 'park');
 confirmHome(w, th);
 w.reinstall(wt);
 confirmHome(w, wt);
+// The public grapple action transfers the support through the native aft
+// berth or the laboratory underside before reaching these two workstations.
+for (const [target, via] of [
+  [th + ':TH_BARREL', th + ':home-park'],
+  [mt + ':MT_FLAG', mt + ':MT_FORE'],
+]) {
+  w = world({}, false);
+  assert.deepEqual(w.ops.inspect(th, target).walkVia, [via]);
+  go(w, th, target);
+  assert.equal(w.ops.state(th).base, via);
+  const measured = w.ops.metrics(th, target);
+  assert(measured.metres < 0.001 && measured.degrees < 0.1, JSON.stringify(measured));
+  w.act(th, 'step');
+  assert.equal(w.ops.state(th).base, target);
+  w.act(th, 'park');
+  confirmHome(w, th);
+}
+// Closing the workbench hides the fixtures. It may interrupt assisted
+// centering, a grip stroke, or a manually commanded camera handoff.
+for (const id of [wt, th]) {
+  w = world({}, false);
+  w.ops.setTraining(id, true);
+  w.act(id, 'unberth');
+  for (const q of w.task(id).plan(w.rigs.get(id).poses.rack)) assert(w.task(id).move(q));
+  const offset = w.task(id).angles.slice();
+  offset[6] += 1.8;
+  assert(w.task(id).move(offset));
+  assert(!w.task(id).metrics().seated);
+  assert(w.ops.capture(id, id + ':camera', 4).captured);
+  assert.equal(w.ops.state(id).phase, 'centering');
+  w.ops.tick(0.05);
+  w = world(w.save(), false);
+  for (let i = 0; i < 100 && !w.task(id).transfer; i++) w.ops.tick(0.04);
+  assert.equal(w.task(id).transfer?.to, 'held');
+  w.ops.tick(0.12);
+  const partial = w.task(id).transfer.progress;
+  assert(partial > 0 && partial < 1);
+  assert.equal(w.ops.state(id === wt ? th : wt).transferPhase, w.task(id).transferPhase);
+  w.ops.hideTraining();
+  assert.equal(w.station.getObjectByName('StationArmExercise'), undefined);
+
+  const midGrip = w.save(),
+    returning = world(midGrip, false);
+  assert(returning.ops.parkAll().ok);
+  assert.equal(returning.task(id).transfer.progress, partial);
+  returning.finish();
+  assert.equal(returning.task(id).payloadAt, 'A');
+  confirmHome(returning, id);
+  assert.equal(returning.station.getObjectByName('StationArmExercise'), undefined);
+
+  w.ops.stop();
+  w = world(w.save(), false);
+  w.ops.tick(0.5);
+  assert.equal(w.task(id).transfer.progress, partial);
+  w.ops.resume();
+  w.finish();
+  assert.equal(w.task(id).payloadAt, 'held');
+  assert.equal(w.station.getObjectByName('StationArmCameraPayload'), undefined);
+  w.ops.setTraining(id, true);
+  assert.equal(w.task(id).payload.object.parent, w.rigs.get(id).tip);
+  for (const q of w.task(id).plan(w.rigs.get(id).poses.A)) assert(w.task(id).move(q));
+  assert(w.ops.command(id, 'camera').ok);
+  w.ops.tick(0.12);
+  const placement = w.save();
+  w = world(placement, false);
+  w.finish();
+  assert.equal(w.task(id).payloadAt, 'A');
+  w.ops.setTraining(id, true);
+  assert.equal(w.task(id).payload.object.parent, w.task(id).fixtures.A);
+
+  // Earlier manual handoffs stored the stroke directly on the arm.
+  placement.operations.job = null;
+  const legacy = world(placement, false).task(id);
+  assert(legacy.updateGrip(2));
+  assert.equal(legacy.payloadAt, 'A');
+}
 verifyWristAndStow({ world, confirmHome, couple, go, th, wt, remote });
 console.log(
   'Verified physical station walking, docking, wing obstruction, two-arm capture, cross-module handover, recovery and suspended programs.'

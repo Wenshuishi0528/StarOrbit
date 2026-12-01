@@ -3,6 +3,7 @@ import {
   DOCKING_RATE,
   DOCKING_THRUST,
   DOCKING_LIMITS,
+  SHENZHOU_CONTACT,
   dockingInitial,
   setDockingAttitude,
   dockingMetrics,
@@ -182,6 +183,7 @@ export class DockingTraining {
       random = Math.random,
       assistanceEnabled = true,
       contactSpeed = DOCKING_LIMITS.captureSpeed,
+      contactAngle = DOCKING_LIMITS.captureAngle,
     } = {}
   ) {
     this.onStep = onStep;
@@ -189,6 +191,7 @@ export class DockingTraining {
     this.random = random;
     this.assistanceEnabled = !!assistanceEnabled;
     this.contactSpeed = this._validContactSpeed(contactSpeed);
+    this.contactAngle = this._validContactAngle(contactAngle);
     this.reset(scenarioId);
   }
 
@@ -207,6 +210,7 @@ export class DockingTraining {
     this.state.rules = {
       assistanceEnabled: this.assistanceEnabled,
       contactSpeed: this.contactSpeed,
+      contactAngle: this.contactAngle,
     };
     this.mode = 'manual';
     this.finished = false;
@@ -243,7 +247,7 @@ export class DockingTraining {
     if (this.finished || enabled === this.assistanceEnabled) return false;
     this.setMode('manual');
     this.assistanceEnabled = enabled;
-    this.state.rules = { assistanceEnabled: enabled, contactSpeed: this.contactSpeed };
+    this.state.rules = { ...this.state.rules, assistanceEnabled: enabled };
     this._holdPosition = null;
     this._retreatPosition = null;
     this._gates = enabled
@@ -264,8 +268,27 @@ export class DockingTraining {
     value = this._validContactSpeed(value);
     if (this.finished || value === this.contactSpeed) return false;
     this.contactSpeed = value;
-    this.state.rules = { assistanceEnabled: this.assistanceEnabled, contactSpeed: value };
+    this.state.rules = { ...this.state.rules, contactSpeed: value };
     this._emit('contact-speed', '对接限速设为 {speed} m/s', { speed: value });
+    this._sample({ ...neutralCommand(), angularDamping: this.assistanceEnabled });
+    return true;
+  }
+
+  _validContactAngle(value) {
+    if (
+      !Number.isFinite(value) ||
+      value < SHENZHOU_CONTACT.minAngle ||
+      value > SHENZHOU_CONTACT.angle
+    )
+      throw new RangeError('Invalid docking contact angle');
+    return value;
+  }
+  setContactAngle(value) {
+    value = this._validContactAngle(value);
+    if (this.finished || value === this.contactAngle) return false;
+    this.contactAngle = value;
+    this.state.rules = { ...this.state.rules, contactAngle: value };
+    this._emit('contact-angle', '捕获角设为 {angle}°', { angle: value });
     this._sample({ ...neutralCommand(), angularDamping: this.assistanceEnabled });
     return true;
   }
@@ -565,6 +588,7 @@ export class DockingTraining {
       scenario: this.scenario.id,
       assistanceEnabled: this.assistanceEnabled,
       contactSpeed: this.contactSpeed,
+      contactAngle: this.contactAngle,
       gate,
       speedLimit,
       recommendedClosing,

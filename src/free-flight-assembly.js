@@ -16,7 +16,7 @@ function setTransform(object, transform) {
   object.updateMatrixWorld(true);
 }
 
-function posePanels(group, type, angles = {}) {
+export function posePanels(group, type, angles = {}) {
   for (const [key, name, axis] of [
     ['roll', 'roll_' + type, 'x'],
     ['left', 'pitch_' + type + '_L', 'y'],

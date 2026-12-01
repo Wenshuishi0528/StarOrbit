@@ -508,15 +508,16 @@ export function mountFreeFlightInstruments({ host = document.body, onAction } = 
       const collision = ship.status === 'collision';
       const contact = collision && m.impact ? { ...m, ...m.impact } : m;
       const failure = collision ? ship.collisionReason : m.captureReason;
+      const reason = failure === 'closing' && !m.inFront ? '位于接口背面' : reasonNames[failure];
       const state = collision
-        ? reasonNames[failure] || '发生碰撞'
+        ? reason || '发生碰撞'
         : ship.status === 'docked'
           ? '已停靠'
           : m.captureReady
             ? m.axial <= limits.capturePlane
               ? '等待接口捕获'
               : '条件满足，缓慢接近'
-            : reasonNames[failure] || '调整对接姿态';
+            : reason || '调整对接姿态';
       text(reads.dockState, t(state));
       reads.dockState.dataset.ready = String(!collision && !!m.captureReady);
       text(reads.range, fmt(m.distance, 2, 'm'));
@@ -546,9 +547,11 @@ export function mountFreeFlightInstruments({ host = document.body, onAction } = 
         row.row.dataset.pass = String(ok);
         const read =
           key === 'closing'
-            ? contact.closing >= 0
-              ? t('接近')
-              : t('远离')
+            ? !m.inFront
+              ? t('位于接口背面')
+              : contact.closing >= 0
+                ? t('接近')
+                : t('远离')
             : fmt(values[key][0], values[key][2]) +
               ' / ≤' +
               limitText(values[key][1], values[key][3]);

@@ -5,7 +5,11 @@ from lab_wings import (build_wings, integrate_wing_drives, integrate_wing_drives
 
 
 def owns_legacy(code, name):
-    return name == "SURFACE_" + code or owns_wing_geometry(code, name)
+    # The old generic circular cap on the flag side occupied the footprint of
+    # the reconstructed second Mengtian large adaptor. Replace that cap once.
+    return (name == "SURFACE_" + code or owns_wing_geometry(code, name)
+            or name == code + "_V02_RELOCATION_STOWED_SINGLE_SOLID"
+            or (code == "MT" and name == "MT_V25_MIDDLE_CIRCULAR_CAP"))
 
 
 MATERIALS = {

@@ -1,0 +1,52 @@
+<div class="trans-header">
+  <h2 id="transTitle" data-text="舱段转位"></h2>
+  <button type="button" id="transClose" data-text="退出转位"></button>
+</div>
+<div class="trans-viewport" id="transViewport" role="region" tabindex="0" data-label="转位三维预演"><p id="transBlank" data-text="当前构型无法预演" hidden></p></div>
+<div class="trans-cameras" role="group" data-label="观察角度">
+  <button type="button" data-camera="overview" data-text="全景"></button>
+  <button type="button" data-camera="plane" data-text="转位平面"></button>
+  <button type="button" data-camera="node" data-text="节点近景"></button>
+  <span id="transPorts"></span>
+</div>
+<div class="trans-controls" role="region" data-label="转位控制">
+  <div class="trans-setup">
+    <label><span data-text="工况"></span><select id="transSource"><option value="historical" data-text="历史工况"></option><option value="current" data-text="当前装配"></option></select></label>
+    <label hidden id="transCoreField"><span data-text="核心舱"></span><select id="transCore"></select></label>
+    <label><span data-text="实验舱"></span><select id="transType"><option value="WT" data-text="问天实验舱"></option><option value="MT" data-text="梦天实验舱"></option></select></label>
+    <label><span data-text="转位方式"></span><select id="transMethod"><option value="dedicated" data-text="专用转位机构"></option><option value="large" data-text="大机械臂备用方案"></option></select></label>
+    <p id="transSourceHint"></p>
+  </div>
+  <div class="trans-procedure">
+    <h3 data-text="转位程序"></h3>
+    <ol id="transSteps">
+      <li data-step="capture" data-text="抓牢舱段"></li><li data-step="unlock" data-text="解锁前向口"></li>
+      <li data-step="transfer" data-text="平面转位"></li><li data-step="dock" data-text="对接侧向口"></li>
+      <li data-step="release" data-text="释放执行机构"></li>
+    </ol>
+    <p id="transStatus" role="status"></p>
+    <button id="transHistory" type="button" data-text="改用历史工况" hidden></button>
+    <progress id="transProgress" max="1" value="0" data-label="阶段进度" hidden></progress>
+    <button type="button" id="transNext" class="trans-primary"></button>
+    <div class="trans-run">
+      <button type="button" id="transPause" data-text="暂停"></button>
+      <button type="button" id="transReset" data-text="复位预演"></button>
+      <label><span data-text="演示速度"></span><select id="transSpeed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+    </div>
+  </div>
+  <details id="transReadings"><summary data-text="锁定状态与对位"></summary>
+    <dl>
+      <dt data-text="执行机构"></dt><dd id="transCarrier"></dd><dt data-text="前向口"></dt><dd id="transFront"></dd><dt data-text="侧向口"></dt><dd id="transSide"></dd>
+      <dt data-text="抓持位置偏差"></dt><dd id="transDistance"></dd><dt data-text="抓持姿态偏差"></dt><dd id="transAngle"></dd>
+    </dl>
+  </details>
+  <div id="transCommitBlock" class="trans-commit" hidden>
+    <p id="transCommitHint"></p>
+    <button type="button" id="transCommit" data-text="写回当前装配"></button>
+    <div id="transConfirm" hidden role="group" data-label="确认更新当前装配">
+      <p id="transConfirmHint"></p>
+      <button type="button" id="transApply" class="trans-primary" data-text="确认移至侧向口"></button>
+      <button type="button" id="transCancel" data-text="取消"></button>
+    </div>
+  </div>
+</div>

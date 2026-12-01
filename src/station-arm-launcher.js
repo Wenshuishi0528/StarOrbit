@@ -1,6 +1,16 @@
 import { onLanguageChange, t } from './i18n.js';
+import { relocateArmMemory } from './station-arm-relocation.js';
+import { canEnterStationWork } from './station-work-entry.js';
 
 export const ARM_MEMORY_KEY = 'starorbit-station-arms-v1';
+
+export function readArmMemory() {
+  try {
+    const value = JSON.parse(localStorage.getItem(ARM_MEMORY_KEY));
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch {}
+  return {};
+}
 
 // Saved arm positions can be restored without mounting the training equipment.
 export function installStationArmLauncher(sim) {
@@ -22,7 +32,7 @@ export function installStationArmLauncher(sim) {
   };
   translate();
   onLanguageChange(translate);
-  let pending, workspace;
+  let pending, workspace, entry;
   function load() {
     pending ??= import('./station-arm.js')
       .then(
@@ -39,18 +49,25 @@ export function installStationArmLauncher(sim) {
     return pending;
   }
   async function access(id, stow) {
-    if (sim.sceneBusy || sim.missions?.busy || !sim.capabilities.assembly) return false;
+    const available = () => sim.capabilities.assembly && canEnterStationWork(sim, 'stationArms');
+    if (entry || !available()) return false;
+    const ticket = (entry = {});
     button.disabled = park.disabled = true;
     try {
       const work = await load();
+      if (entry !== ticket || !available()) return false;
       return stow ? work.parkAll() : work.open(id);
     } catch (error) {
       console.error('StarOrbit station arm', error);
       sim.api.toast('机械臂作业未能载入，请重试。');
       return false;
     } finally {
-      button.disabled = park.disabled = false;
+      if (entry === ticket) endEntry();
     }
+  }
+  function endEntry() {
+    entry = null;
+    button.disabled = park.disabled = false;
   }
   const open = (id) => access(id, false);
   button.onclick = () => open();
@@ -60,12 +77,34 @@ export function installStationArmLauncher(sim) {
   } catch {}
   return {
     open,
-    close: () => workspace?.close(),
+    loadEva: load,
+    relocationSnapshot: () =>
+      workspace ? workspace.relocationSnapshot() : readArmMemory().$operations || null,
+    relocateInstance(from, to, apply) {
+      if (workspace) return workspace.relocateInstance(from, to, apply);
+      const original = readArmMemory();
+      const next = relocateArmMemory(original, from, to);
+      const result = apply();
+      if (result === false || result?.ok === false) return false;
+      if (Object.keys(original).length) {
+        try {
+          localStorage.setItem(ARM_MEMORY_KEY, JSON.stringify(next));
+        } catch {}
+      }
+      return true;
+    },
+    close() {
+      if (entry) endEntry();
+      return workspace?.close();
+    },
     rebuild: () => workspace?.rebuild(),
     tick: (wall, dt) => workspace?.tick(wall, dt),
     tickReturn: (dt) => workspace?.tickReturn(dt),
     get active() {
       return !!workspace?.active;
+    },
+    get opening() {
+      return !!entry;
     },
   };
 }

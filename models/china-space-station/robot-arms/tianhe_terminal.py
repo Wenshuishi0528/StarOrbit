@@ -494,3 +494,38 @@ def adapter(g,c,make_child,parent):
     mark.finish()
     geo.finish()
     return anchor
+
+
+def folding_pin(parent, collection, site_id, Geometry, empty, palette):
+    """On-orbit flight state of a Fig. 9 folding adaptor, in the mating frame.
+
+    Only the capture rod folds into the face valley. The latch holes and the
+    five side connectors keep their positions. The hinge itself is inferred.
+    """
+    name = "CSS_" + site_id
+    bearing_z = .158
+    # Between two of the three guide bosses, the rod can stow against the face.
+    direction = radial(math.radians(60))
+    axle = Z.cross(direction)
+    bracket = Geometry(name+"_FOLDING_CLEVIS", parent, (0,0,0), collection, palette)
+    bracket.revolve((0,0,0), Z, [(-.188,.173),(-.096,.174),(-.078,.153),(.045,.121)], "chassis", 32)
+    for sign in (-1,1):
+        centre = axle*(sign*.115)
+        bracket.tube(centre+Z*.011, centre+Z*bearing_z, .066, "silver", 20)
+    bracket.cuff(Z*bearing_z, axle, .343, .054, "chassis", 24)
+    bracket.finish()
+    joint = empty(name+"_FOLDING_PIN_PIVOT", collection, parent, (0,0,bearing_z))
+    joint["hingeAxis"] = tuple(axle)
+    joint["launchAngleDeg"] = 90.
+    joint["deployedAngleDeg"] = 0.
+    joint["foldedEnvelopeMm"] = (615., 203.7)
+    joint["deployedEnvelopeMm"] = (615., 403.5)
+    joint.rotation_mode = "AXIS_ANGLE"
+    joint.rotation_axis_angle = (0., *axle)
+    rod = Geometry(name+"_FOLDING_CAPTURE_ROD", joint, (0,0,0), collection, palette)
+    rod.cuff((0,0,0), axle, .162, .079, "silver", 24)
+    profile = [(.155,.079),(.282,.099),(.345,.107),(.378,.078),(.408,PIN_R),
+               (PIN_TIP-.151,PIN_R),(PIN_TIP-.132,.093),(PIN_TIP-.105,.098),
+               (PIN_TIP-.055,.097),(PIN_TIP-.019,.068),(PIN_TIP,.053)]
+    rod.revolve((0,0,0), Z, [(height-bearing_z, radius) for height,radius in profile], "silver", 32)
+    rod.finish()
