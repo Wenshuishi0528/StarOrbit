@@ -21,8 +21,12 @@
 #stationArmWindow[open] {
   display: grid;
   grid-template:
-    'top top' auto 'scene rail' minmax(0, 1fr)
-    'views rail' auto 'transport transport' auto / minmax(0, 1fr) clamp(312px, 28vw, 408px);
+    'top top' auto 'views rail' auto
+    'scene rail' minmax(0, 1fr) 'transport transport' auto / minmax(0, 1fr) clamp(
+      312px,
+      28vw,
+      408px
+    );
 }
 #stationArmWindow::backdrop {
   background: #060c11;
@@ -188,7 +192,7 @@
   gap: 5px 12px;
   align-items: center;
   padding: 6px 12px;
-  border-top: 1px solid var(--arm-border);
+  border-bottom: 1px solid var(--arm-border);
   background: #0e1d26;
 }
 .arm-view-actions {
@@ -198,7 +202,7 @@
   gap: 3px;
 }
 #stationArmWindow .arm-view-actions button {
-  min-height: 32px;
+  min-height: 36px;
   padding: 4px 9px;
   background: transparent;
   border-color: transparent;
@@ -527,6 +531,22 @@
   color: #dce8e9;
   overflow-wrap: anywhere;
 }
+#armFieldSupports {
+  padding: 6px 0 9px;
+  border-bottom: 1px solid var(--arm-border);
+  color: var(--arm-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.arm-zenith {
+  display: grid;
+  gap: 5px;
+  padding-block-end: 10px;
+  border-bottom: 1px solid var(--arm-border);
+}
+.arm-zenith button {
+  width: 100%;
+}
 .arm-metrics {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -793,7 +813,7 @@
 @media (max-width: 740px) and (orientation: portrait) {
   #stationArmWindow[open] {
     grid-template:
-      'top' auto 'scene' minmax(132px, 0.78fr) 'views' auto 'rail' minmax(145px, 1fr)
+      'top' auto 'views' auto 'scene' minmax(132px, 0.78fr) 'rail' minmax(145px, 1fr)
       'transport' auto/minmax(0, 1fr);
   }
   .arm-topbar {
@@ -831,8 +851,8 @@
     gap: 0;
   }
   #stationArmWindow .arm-view-actions button {
-    font-size: 12px;
-    min-height: 29px;
+    font-size: 13px;
+    min-height: 40px;
   }
   .arm-light {
     font-size: 11px;

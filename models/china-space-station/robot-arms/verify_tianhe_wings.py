@@ -10,7 +10,7 @@ import sys
 
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 
@@ -44,7 +44,7 @@ def solid_component(obj):
     # Each half must be a single closed, printable surface, with outward faces.
     import bmesh
     bm=bmesh.new();bm.from_mesh(obj.data)
-    if any(not e.is_manifold for e in bm.edges) or bm.calc_volume(signed=True)<=0:
+    if any(not e.is_manifold or not e.is_contiguous for e in bm.edges) or bm.calc_volume(signed=True)<=0:
         bm.free();raise AssertionError(f"{obj.name} is not a closed outward solid")
     vertices=set(bm.verts);stack=[vertices.pop()]
     while stack:
@@ -73,11 +73,26 @@ def verify_sliding_fit(fixed,tongue,sign):
     def radii(xyz,depth):
         ring=xyz[np.isclose(sign*xyz[:,1],depth,atol=3e-4)]
         return np.hypot(ring[:,0]-28,ring[:,2])
-    bore=radii(fixed,SOCKET_FACE).min()
+    bore=radii(fixed,SOCKET_FACE-.038).min()
     shaft=radii(tongue,OUTPUT_FACE).min()
     depth=SOCKET_FACE-(sign*tongue[:,1]).min()
-    if not (.18<bore-shaft<.22 and 1.90<depth<2.05 and .14<OUTPUT_FACE-SOCKET_FACE<.18):
+    if not (.18<bore-shaft<.22 and 1.95<depth<2.12 and .14<OUTPUT_FACE-SOCKET_FACE<.18):
         raise AssertionError(f"Unexpected print fit: bore {bore}, shaft {shaft}, engagement {depth}")
+
+
+def verify_recess(pressure,stator,fixed,sign):
+    def surface(shape,x,z):
+        hit=shape.ray_cast(Vector((x,sign*10,z)),Vector((0,-sign,0)),9)[0]
+        if hit is None:raise AssertionError("Open or missing wing pocket floor")
+        return sign*hit.y
+    for x,z in ((28.11,.24),(27.39,-.25),(28.61,.54)):
+        assert abs(surface(pressure,x,z)-4.15)<.012, "Uncut original pressure wall in the socket"
+        assert abs(surface(stator,x,z)-4.435)<.012, "Open sleeve bottom or wrong seat depth"
+    assert 6.96<surface(pressure,30,.1)<7.02, "Parent wall outside the pocket was removed"
+    for x,z in ((29.22,.05),(28.03,1.46),(26.64,-.18)):
+        assert abs(surface(stator,x,z)-6.70)<.012, "Socket land must be a single recessed plane"
+    shell_level=np.sqrt(7**2-fixed[:,2]**2)
+    assert (shell_level-sign*fixed[:,1]).min()>.09, "The entire fixed sleeve must lie inside the skin"
 
 
 def main(step):
@@ -85,7 +100,9 @@ def main(step):
     scene=bpy.context.scene;th=scene.objects["module_TH"]
     frame=th.matrix_world.inverted()
     stators=[scene.objects["TH_BETA_fixed_"+side] for side in ("L","R")]
-    pressure=merged([scene.objects["Small_cylinder"]],frame)
+    cylinder=scene.objects["Small_cylinder"]
+    solid_component(cylinder)
+    pressure=merged([cylinder],frame)
     for stator in stators:
         solid_component(stator)
         if not merged([stator],frame).overlap(pressure):
@@ -106,7 +123,9 @@ def main(step):
         members=[mesh_at(fork,frame),mesh_at(array,frame)]
         solid_component(fork)
         solid_component(array)
-        verify_sliding_fit(mesh_at(scene.objects["TH_BETA_fixed_"+side],frame)[0],members[0][0],sign)
+        fixed=mesh_at(scene.objects["TH_BETA_fixed_"+side],frame)
+        verify_recess(pressure,tree(*fixed),fixed[0],sign)
+        verify_sliding_fit(fixed[0],members[0][0],sign)
         verify_connection(members[0],tree(*members[1]))
         base=frame@pivot.matrix_world
         for angle in sample:
@@ -116,7 +135,7 @@ def main(step):
                 for label,obstacle in obstacles.items():
                     if rotated.overlap(obstacle):
                         raise AssertionError(f"{side}: beta {angle} degrees intersects {label}")
-        print(f"Tianhe {side}: two closed print bodies, fitted peg/bore, both original spar halves, {len(sample)} beta poses passed")
+        print(f"Tianhe {side}: closed machined hull and flush sleeve, fitted shaft, both spar halves and {len(sample)} beta poses passed")
 
 
 if __name__=="__main__":

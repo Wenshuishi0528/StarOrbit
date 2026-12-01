@@ -14,25 +14,40 @@ from mathutils import Matrix, Vector
 
 SOCKET_RADIUS=1.15
 PEG_RADIUS=.95
-SOCKET_FLOOR=7.05
-SOCKET_FACE=9.19
-PEG_END=7.22
-OUTPUT_FACE=9.35
+SHELL_RADIUS=7.0
+SHELL_POCKET_RADIUS=1.65
+SHELL_POCKET_FLOOR=4.15
+SOCKET_FLOOR=4.435
+SOCKET_FACE=6.70
+PEG_END=4.665
+OUTPUT_FACE=6.85
+# Deployed span of Tianhe in its original two-wing configuration, CMSA 2023.
+# Distances below are millimetres on the 1:200 model in the module frame.
+TIP_STATION=71.0
+BETA_DATUM=8.0
+SPLICE_LIMIT=14.0
+WING_CENTRE_X=28.0
+HALF_WIDTH=13.25
+SPAR_HALF_WIDTH=2.7
 
 
 def inner_print_block(node_name, material_name):
     return node_name.startswith("CORE_WING_") and material_name=="Thermal_blanket_warm"
 
 
-def cross_section(g,side,station,rx,rz,shape=1.,base=False):
+def cross_section(g,side,station,rx,rz,*,chamfer=None):
     points=[]
     for i in range(64):
         a=math.tau*i/64
         c,s=math.cos(a),math.sin(a)
-        x=rx*math.copysign(abs(c)**shape,c)
-        z=-side*rz*math.copysign(abs(s)**shape,s)
-        y=math.sqrt(7**2-z**2)-.044 if base else station
-        points.append(g.vertex((28+x,side*y,z)))
+        if chamfer is None:
+            x,z=rx*c,-side*rz*s
+        else:
+            # Intersect each ray with the four flat faces and clipped corners.
+            scale=min(rx/max(abs(c),1e-12),rz/max(abs(s),1e-12),
+                      (rx+rz-chamfer)/(abs(c)+abs(s)))
+            x,z=scale*c,-side*scale*s
+        points.append(g.vertex((WING_CENTRE_X+x,side*station,z)))
     return points
 
 
@@ -45,34 +60,34 @@ def wall(g,back,front,material,smooth=False):
 def drive_geometry(make):
     for side,sg in (("L",-1),("R",1)):
         fixed=make("TH_BETA_fixed_"+side)
-        # One solid saddle. Its curved back enters the pressure shell and its
-        # flat front has the only opening needed for the model-scale pivot.
-        back=cross_section(fixed,sg,0,2.21,1.94,.52,True)
+        # This blind sleeve sits inside the matching pocket in Small_cylinder.
+        # The entire flat land lies below the barrel's cylindrical skin.
+        # The narrow entrance chamfer belongs to the original pressure wall.
+        back=cross_section(fixed,sg,4.025,1.56,1.56)
         fixed.face(tuple(reversed(back)),"mount")
         ring=back
-        for y,w,h,shape in ((7.38,2.21,1.94,.52),(7.67,2.14,1.93,.61),
-                            (8.30,2.01,1.94,.84),(9.07,1.98,1.97,1.),(SOCKET_FACE,1.90,1.90,1.)):
-            front=cross_section(fixed,sg,y,w,h,shape)
+        for y,r in ((4.15,1.615),(6.664,1.615),(SOCKET_FACE,1.591)):
+            front=cross_section(fixed,sg,y,r,r)
             wall(fixed,ring,front,"mount",True);ring=front
-        throat=cross_section(fixed,sg,SOCKET_FACE,SOCKET_RADIUS,SOCKET_RADIUS)
-        wall(fixed,ring,throat,"mount")
+        inner=cross_section(fixed,sg,SOCKET_FACE,1.187,1.187)
+        wall(fixed,ring,inner,"wing_body")
+        throat=cross_section(fixed,sg,SOCKET_FACE-.038,SOCKET_RADIUS,SOCKET_RADIUS)
+        wall(fixed,inner,throat,"mount")
         floor=cross_section(fixed,sg,SOCKET_FLOOR,SOCKET_RADIUS,SOCKET_RADIUS)
         wall(fixed,throat,floor,"mount",True);fixed.face(tuple(floor),"mount")
-        obj=fixed.finish();obj["driveType"]="body-mounted, closed lift support with beta socket"
+        obj=fixed.finish();obj["driveType"]="recessed beta sleeve with planar land"
         moving=make("TH_BETA_output_"+side)
         # Single contiguous print solid, from the bearing peg to both original
         # halves of the transverse spar. The broad shoulders are the splice.
-        rows=((PEG_END,.86,.86,1.),(PEG_END+.12,PEG_RADIUS,PEG_RADIUS,1.),
-              (OUTPUT_FACE,PEG_RADIUS,PEG_RADIUS,1.),(OUTPUT_FACE,1.69,1.69,1.),
-              (9.51,1.72,1.72,.83),(9.92,1.58,1.30,.64),
-              (10.42,1.44,.96,.43),(11.58,1.44,.91,.40),
-              (12.60,1.69,.87,.45),(12.96,2.58,.83,.31),
-              (13.35,2.68,.81,.29),(13.73,2.68,.72,.32))
+        rows=((PEG_END,.85,.85,None),(PEG_END+.13,PEG_RADIUS,PEG_RADIUS,None),
+              (OUTPUT_FACE,PEG_RADIUS,PEG_RADIUS,None),
+              (6.94,1.16,.68,.14),(12.52,1.16,.68,.14),
+              (12.91,1.54,.70,.14),(13.29,2.66,.76,.19),(13.73,2.66,.72,.19))
         ring=None
-        for y,w,h,shape in rows:
-            front=cross_section(moving,sg,y,w,h,shape)
+        for y,w,h,chamfer in rows:
+            front=cross_section(moving,sg,y,w,h,chamfer=chamfer)
             if ring is None:moving.face(tuple(reversed(front)),"mount")
-            else:wall(moving,ring,front,"wing_body",True)
+            else:wall(moving,ring,front,"wing_body",chamfer is None)
             ring=front
         moving.face(tuple(ring),"wing_body")
         obj=moving.finish();obj["driveType"]="solid lift arm and solar-array root"
@@ -96,12 +111,28 @@ def build_arrays(source,root,collection,splice_material):
             original=source.doc["meshes"][source.nodes[src]["mesh"]]
             mesh=bpy.data.meshes.new(name)
             points=[];triangles=[];faces_normals=[];styles=[];lookup={}
+            transform=np.asarray(world);normal_matrix=np.linalg.inv(transform[:3,:3])
+            extents=[]
+            for prim in original["primitives"]:
+                xyz=source.acc(prim["attributes"]["POSITION"])@transform[:3,:3].T+transform[:3,3]
+                extents.append((np.max(sign*xyz[:,1]),np.max(np.abs(xyz[:,0]-WING_CENTRE_X))))
+            original_tip,original_half_width=np.max(extents,axis=0)
+            span_scale=(TIP_STATION-SPLICE_LIMIT)/(original_tip-SPLICE_LIMIT)
+            width_scale=(HALF_WIDTH-SPAR_HALF_WIDTH)/(original_half_width-SPAR_HALF_WIDTH)
             def vertex(pos):
+                # Leave the printable output tongue and both spar shoulders intact.
+                # Measuring the input extent also permits rebuilding from this GLB.
+                if sign*pos[1]>SPLICE_LIMIT and abs(span_scale-1)>1e-7:
+                    pos=pos.copy()
+                    pos[1]=sign*(SPLICE_LIMIT+(sign*pos[1]-SPLICE_LIMIT)*span_scale)
+                dx=pos[0]-WING_CENTRE_X
+                if abs(dx)>SPAR_HALF_WIDTH and abs(width_scale-1)>1e-7:
+                    pos=pos.copy()
+                    pos[0]=WING_CENTRE_X+math.copysign(SPAR_HALF_WIDTH+(abs(dx)-SPAR_HALF_WIDTH)*width_scale,dx)
                 key=tuple(np.rint(np.asarray(pos,dtype=np.float64)*1e5).astype(np.int64))
                 if key not in lookup:
                     lookup[key]=len(points);points.append(pos)
                 return lookup[key]
-            transform=np.asarray(world);normal_matrix=np.linalg.inv(transform[:3,:3])
             for prim in original["primitives"]:
                 info=source.doc["materials"][prim["material"]]
                 if info["name"] in ("Thermal_blanket_warm","TH_Print_spar_splice"):
@@ -117,6 +148,15 @@ def build_arrays(source,root,collection,splice_material):
                 slot=len(mesh.materials);mesh.materials.append(material)
                 attrs=prim["attributes"];xyz=source.acc(attrs["POSITION"])@transform[:3,:3].T+transform[:3,3]
                 normals=source.acc(attrs["NORMAL"])@normal_matrix
+                if abs(span_scale-1)>1e-7:
+                    outside=sign*xyz[:,1]>SPLICE_LIMIT
+                    normals[outside,1]/=span_scale
+                if abs(width_scale-1)>1e-7:
+                    flank=np.abs(xyz[:,0]-WING_CENTRE_X)>SPAR_HALF_WIDTH
+                    normals[flank,0]/=width_scale
+                if abs(span_scale-1)>1e-7 or abs(width_scale-1)>1e-7:
+                    outside=(sign*xyz[:,1]>SPLICE_LIMIT)|(np.abs(xyz[:,0]-WING_CENTRE_X)>SPAR_HALF_WIDTH)
+                    normals[outside]/=np.linalg.norm(normals[outside],axis=1)[:,None]
                 faces=source.acc(prim["indices"]).reshape(-1,3);indices=[vertex(v) for v in xyz]
                 for face in faces:
                     triangles.append([indices[i] for i in face]);styles.append(slot)
@@ -140,19 +180,50 @@ def integrate_wing_drives(document,binary):
     byname={nodes[i]["name"]:nodes[i] for i in host["children"]}
     surface=byname.get("SURFACE_TH")
     if surface is None:return
+    materials=document["materials"]
+    hull_paint=next(i for i,m in enumerate(materials) if m["name"]=="Thermal_white")
+    copied_coatings=set()
     for side in ("L","R"):
         pivot=byname["pitch_TH_"+side]
         sign=-1 if side=="L" else 1
+        # A reference point may slide along its own rotation axis. Record the
+        # common 12.6 m wing datum inside the existing beta bearing.
+        pivot["translation"][1]=sign*BETA_DATUM
+        stator=next(nodes[i] for i in surface["children"] if nodes[i]["name"]=="TH_BETA_fixed_"+side)
+        for p in document["meshes"][stator["mesh"]]["primitives"]:
+            slot=p["material"]
+            if materials[slot]["name"].startswith("TH_Print_wing_housing"):
+                p["material"]=hull_paint
+            elif slot!=hull_paint and materials[slot]==materials[hull_paint]:
+                # The editable file already shares this coating with the hull.
+                # Exporting its authored branch alone temporarily copies it.
+                copied_coatings.add(slot)
+                p["material"]=hull_paint
         for name in ("TH_BETA_output_"+side,f"CORE_WING_{sign}_PRINT_CANDIDATE"):
             ix=next((i for i in surface["children"] if nodes[i]["name"]==name),None)
             if ix is None:continue
             surface["children"].remove(ix);pivot.setdefault("children",[]).append(ix)
             nodes[ix]["translation"]=[-v for v in pivot["translation"]]
+    if copied_coatings:
+        primitives=[p for mesh in document["meshes"] for p in mesh["primitives"] if "material" in p]
+        unused=copied_coatings.difference(p["material"] for p in primitives)
+        for index in sorted(unused,reverse=True):
+            materials.pop(index)
+            for p in primitives:
+                if p["material"]>index:p["material"]-=1
 
 
 def integrate_wing_drives_blender(scene):
+    from tianhe_wing_shell import weld_editable_shell
+    cylinder=scene.objects["Small_cylinder"];weld_editable_shell(cylinder)
+    coating=next(m for m in cylinder.data.materials if m.name.startswith("Thermal_white"))
     for side in ("L","R"):
+        fixed=scene.objects["TH_BETA_fixed_"+side]
+        for slot in fixed.material_slots:
+            if slot.material.name.startswith("TH_Print_wing_housing"):
+                slot.material=coating
         sign=-1 if side=="L" else 1;pivot=scene.objects["pitch_TH_"+side]
+        pivot.location.y=sign*BETA_DATUM
         for name in ("TH_BETA_output_"+side,f"CORE_WING_{sign}_PRINT_CANDIDATE"):
             part=scene.objects.get(name)
             if part:

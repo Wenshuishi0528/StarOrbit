@@ -1,15 +1,17 @@
 """Articulated solar drives on the archived original WT/MT cabin exteriors."""
 import bpy
+import mengtian_flag
 from lab_wings import (build_wings, integrate_wing_drives, integrate_wing_drives_blender,
                        owns_wing_geometry, wing_drive_parents)
 
 
 def owns_legacy(code, name):
-    # The old generic circular cap on the flag side occupied the footprint of
-    # the reconstructed second Mengtian large adaptor. Replace that cap once.
+    # These two individual legacy covers occupied the reconstructed sockets.
+    # Wentian's second round cover remains on the next working-bay panel.
     return (name == "SURFACE_" + code or owns_wing_geometry(code, name)
             or name == code + "_V02_RELOCATION_STOWED_SINGLE_SOLID"
-            or (code == "MT" and name == "MT_V25_MIDDLE_CIRCULAR_CAP"))
+            or (code == "WT" and name == "WT_V24_WORKING_CIRCULAR_CAP_FORE")
+            or (code == "MT" and name in ("MT_V25_MIDDLE_CIRCULAR_CAP", mengtian_flag.OLD_MARKING)))
 
 
 MATERIALS = {
@@ -44,4 +46,6 @@ def build_surfaces(code, station_path, Geometry, empty, palette):
     root = empty("SURFACE_" + code, coll)
     root["stationModule"] = code
     build_wings(code,station_path,root,coll,Geometry,empty,lab_palette(palette))
+    if code == "MT":
+        mengtian_flag.build(station_path,root,coll,palette)
     return root

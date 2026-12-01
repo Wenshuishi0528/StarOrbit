@@ -217,12 +217,9 @@ const crossing = station(assemblyPresetSlots('full'));
 crossing.finish(crossing.ops.prepareEva(wt));
 const openArm = crossing.task(wt).angles.slice();
 const neutralPoses = crossing.rigs.get(wt).poses;
-assert(
-  openArm.every(
-    (q, i) =>
-      Math.abs(q - (neutralPoses.transit[i] * 0.65 + neutralPoses.rendezvous[i] * 0.35)) < 0.00001
-  )
-);
+// The narrower Tianhe array leaves the normal transit pose clear at zero pitch.
+assert(openArm.every((q, i) => Math.abs(q - neutralPoses.transit[i]) < 0.00001));
+assert(crossing.ops.evaEnd(wt).ready && !crossing.task(wt).obstruction());
 trackedWings(crossing, 0);
 const blocked = crossing.ops.prepareEva(wt);
 assert.equal(blocked.reason, 'obstructed');

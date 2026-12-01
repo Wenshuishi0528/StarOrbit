@@ -7,7 +7,7 @@ module coordinates. The evidence field qualifies each site's placement.
 """
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import bpy
 import numpy as np
@@ -16,7 +16,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import delaunay_2d_cdt
 
 from station_gltf import read_glb
-from tianhe_terminal import folding_pin
+from tianhe_terminal import folding_pin, front_outline
 import relocation_mechanism
 
 
@@ -52,7 +52,7 @@ class Worksite:
 NORMALS = {
     "bottom": (0, 0, -1), "top": (0, 0, 1),
     "port": (0, -1, 0), "starboard": (0, 1, 0),
-    "aftFlank": (0, -.81915, -.57358), "flagFlank": (0, -.892, .452),
+    "aftFlank": (0, -.81915, -.57358),
 }
 
 
@@ -63,17 +63,22 @@ def lab_covers(code, bay):
 SITES = (
     Worksite("TH_RESOURCE", LARGE, "天和资源舱侧后停泊位", "Tianhe aft resource berth", 64.8, 0, "aftFlank",
              "UD_FIXED_UNION_TH_AFT", (), "documented-section"),
-    Worksite("TH_BARREL", LARGE, "天和小柱段天顶 · 天线前", "Tianhe zenith, ahead of antenna", 14.7, 0, 100.,
-             "Small_cylinder", TH_SMALL_COVERS, "illustration-inference", clocking=-60.),
-    Worksite("WT_FORE", LARGE, "问天近节点端腹侧 · 大臂适配器", "Wentian nodeward underside · large-arm fixture", 15.5, 1.0, "bottom",
+    # On the zenith meridian the unclocked local X follows the module's +X.
+    Worksite("TH_BARREL", LARGE, "天和小柱段天顶 · 天线前", "Tianhe zenith, ahead of antenna", 14.95, 0, "top",
+             "Small_cylinder", TH_SMALL_COVERS, "illustration-inference", clocking=75.),
+    Worksite("WT_FORE", LARGE, "问天近节点端腹侧 · 大臂适配器", "Wentian nodeward underside · large-arm fixture", 15.5, 0, "bottom",
              "UD_FIXED_UNION_WT", lab_covers("WT", 0), "illustration-inference"),
+    # The nodeward of the two original circular caps is centered on this
+    # starboard meridian. Its use as a grapple site is a simulator placement.
+    Worksite("WT_NODE_FLANK", LARGE, "问天近节点端侧面 · 大臂适配器", "Wentian nodeward flank · large-arm fixture", 18.5, 0, "starboard",
+             "UD_FIXED_UNION_WT", lab_covers("WT", 0), "user-reconstruction"),
     Worksite("WT_AFT", SMALL, "问天工作舱后部外侧", "Wentian aft working bay", 35.0, -4.8, "port",
              "UD_FIXED_UNION_WT", lab_covers("WT", 2), "simulated"),
     Worksite("WT_MID", SMALL, "问天工作舱中部外侧", "Wentian middle working bay", 22.4, -4.8, "port",
              "UD_FIXED_UNION_WT", lab_covers("WT", 1), "simulated"),
     Worksite("WT_DORSAL", SMALL, "问天工作舱后部上外侧", "Wentian aft upper flank", 39.0, 0, 20.,
              "UD_FIXED_UNION_WT", lab_covers("WT", 2), "simulated"),
-    Worksite("MT_FORE", LARGE, "梦天近节点端腹侧", "Mengtian nodeward underside", 15.0, 1.0, "bottom",
+    Worksite("MT_FORE", LARGE, "梦天近节点端腹侧", "Mengtian nodeward underside", 15.0, 0, "bottom",
              "UD_FIXED_UNION_MT", lab_covers("MT", 0), "illustration-inference", True),
     Worksite("MT_FLAG", LARGE, "梦天工作舱国旗旁", "Mengtian working bay, beside flag", 25.5, 0, -5.,
              "UD_FIXED_UNION_MT", lab_covers("MT", 1), "photo-inference", True),
@@ -91,14 +96,24 @@ SITES = (
 # stowed joint rotations. The runtime verifies forward kinematics and collisions
 # against the currently assembled station before moving. IDs refer to footholds.
 PREFERRED_ANGLES = {
-    "TH_RESOURCE": {"home-base": (25.630369, -31.846589, -136.530226, 105.954502, -44.032859, 68.437542, 91.102496)},
-    "WT_FORE": {
-        "home-base": (1.490012, 83.296888, 19.609576, -130.635996, -68.97519, -96.703119, 88.511591),
-        "home-park": (-100.995568, -83.216518, -85.465819, -109.409676, 14.871481, 96.783479, 10.991564),
+    "TH_RESOURCE": {
+        "home-base": (25.630369, -31.846589, -136.530226, 105.954502, -44.032859, 68.437542, 91.102496),
+        "home-park": (-164.9679249, -28.7564724, -21.2101552, -107.3680469, 142.1002376, -24.6837931, -14.491641),
     },
-    "MT_FORE": {"home-park": (-1.814675, -84.080381, -82.787055, -123.890548, 26.70422, 95.919706, 91.841251)},
-    "MT_FLAG": {"MT_FORE": (-127.338516, -27.557884, -17.390474, -60.836325, 143.977118, -29.693324, -54.233881)},
-    "TH_BARREL": {"home-park": (-164.979183, 21.884338, 137.1560351, 71.595376, -21.4622789, 14.6605617, -42.6864867)},
+    "WT_FORE": {
+        "home-base": (1.4176576, 83.3137675, 18.6752769, -126.5093944, -72.1537252, -96.6861505, 88.5702224),
+        "home-park": (-100.8779254, -83.1551604, -88.0909111, -105.9505531, 14.041979, 96.8448414, 10.8784459),
+    },
+    "WT_NODE_FLANK": {"WT_FORE": (-117.1314537, 8.3793384, 2.5777492, -55.7420713, 147.4350028, -26.8185287, 80.6019959)},
+    "MT_FORE": {
+        "home-base": (-71.6560640, -63.5839522, -7.9843012, 122.3315044, -114.3468221, 63.5839737, 161.6564376),
+        "home-park": (-.7498145, -84.1680249, -80.4045992, -128.0900991, 28.4938549, 95.8319783, 90.7489556),
+    },
+    "MT_FLAG": {"MT_FORE": (-121.7171219, -37.5550526, -20.6418905, -58.4334474, 144.4563507, -21.2273261, -46.3406216)},
+    "TH_BARREL": {
+        "MT_FORE": (96.7768909, 35.6004168, 113.4319774, 115.5478713, -48.9798404, 35.6004186, -98.2230910),
+        "home-base": (-122.1882780, 8.0248608, 13.1254451, -68.5289489, -124.5964975, 8.0248581, -47.1882817),
+    },
     "WT_AFT": {"home-base": (22.979662, -9.800662, -113.721704, 82.362853, 31.359136, 9.800816, -22.979662)},
     "WT_MID": {"WT_AFT": (29.6593, 0, -121.7628, 63.5255, 58.2373, 0, -29.6593)},
     "WT_DORSAL": {"home-base": (-0.008159, 71.120152, 91.792008, -87.92076, -3.807401, -91.119422, -0.056266)},
@@ -114,16 +129,31 @@ APPROACH_ROUTES = {
     "WT_FORE": {"home-base": [
         [.967092, 43.263716, 8.893778, 8.280776, -35.180173, -46.736955, 44.038608],
     ]},
-    "TH_BARREL": {"home-park": [
-        [.65448, -57.15463, 72.58498, -24.2332, 80.6767, 28.58315, -10.1898],
-        [-71.43468, 26.84537, 114.68837, 44.37731, 32.03777, 15.5043, -51.86175],
-        [-124.56609, 34.88086, 116.51335, 73.11897, 11.04797, -19.13008, -23.02961],
+    "WT_NODE_FLANK": {"WT_FORE": [
+        [15.8393181, 63.1368344, 5.7841749, -113.8028526, -100.0085344, -99.7665127, 117.9712181],
+    ]},
+    "TH_BARREL": {"home-base": [
+        [21.2615639, -17.2644064, -144.9913099, 99.9948183, 2.2323307, 64.0567137, 127.6697844],
+        [-47.4525361, -56.3799926, -77.3590117, 29.6403073, -22.6774922, 75.0317196, 75.0067926],
+        [-126.7984968, .3401052, 8.3986904, -65.8659845, -117.9831680, 88.0169935, 65.9001847],
+        [-96.6708368, -23.8015943, 39.7655881, -130.3639397, -142.2792344, 33.7244367, -24.8789996],
+        [-121.3229046, -31.0682425, 23.6815827, -118.2132181, -128.9381995, 7.8986916, -44.5025548],
+        [-125.0242638, -21.6326535, 15.2794241, -102.2132181, -128.0087905, 7.7865522, -42.8207275],
+    ], "MT_FORE": [
+        [-98.2007254, -53.307659, 25.1106041, 81.9252179, -50.9400921, 84.2193062, 93.2127769],
+        [-42.5465576, 10.8270299, 23.5177182, 13.4800281, 44.7471889, 10.6963398, 19.5451833],
+        [47.3847935, 41.3858081, -1.9302412, 42.1654491, 57.4783787, 9.0420644, -62.9558747],
+        [25.4603688, 52.2287394, 10.7418725, 39.3074798, 43.9894924, -6.4287657, -69.7145777],
+        [17.4757544, 23.2287394, 5.2236441, 54.1490914, 17.1530083, -3.5138589, -55.1246894],
+        [93.1350172, 30.7181592, 104.395926, 113.6998681, -45.9130936, 31.0750505, -93.1271066],
     ]},
     "MT_FORE": {"home-park": [
         [-.750007, -43.472632, -40.045951, -64.493549, 14.536199, 8.528313, 45.746796],
     ]},
     "MT_FLAG": {"MT_FORE": [
-        [-145.307415, -48.950112, -55.884639, -11.640421, 63.230489, 21.344358, -80.513808],
+        [-91.7586716, -17.3283333, -4.6596178, 46.3885264, -83.8779991, 81.7899664, 128.8251438],
+        [-77.887651, -51.5187889, 14.0446544, 35.1486559, 18.1220009, 58.3734100, 49.9107918],
+        [-105.8823547, -53.9025248, -22.8650114, -8.9495063, 42.4328050, 7.8196645, 16.1005929],
     ]},
     "WT_AFT": {"home-base": [
         [-68.82829, 34.23857, -4.2876, -12.42298, -43.86179, -61.43405, 13.22418],
@@ -143,22 +173,25 @@ APPROACH_ROUTES = {
 # gives Tianhe J1–J7, then Wentian J1–J7 while their wrists hold the coupler.
 # These are simulator solutions. The operator rechecks the assembled geometry.
 MENGTIAN_COMBINED_ROUTE = [
-    [23.31707, 88.25711, 31.42023, -137.55668, 29.88962, 24.98762, 14.79886,
-     -156.21492, -11, -53.96492, -115.13728, 19.29983, -47, 0],
-    [24.80799, 89.20895, 33.39665, -134.77087, 28.95442, 24.07899, 15.3992,
-     -153.70766, -10.9768, -52.66064, -112.53846, 20.22657, -48.89365, 0.60033],
-    [3.35805, 88.33927, 41.03727, -43.60507, 35.83743, -8.24432, 32.62419,
-     -140.87687, -48.88192, -42.01454, -100.34598, 13.98446, -22.21068, 58.96497],
-    [-8.29435, 82.25534, 33.34542, 3.81443, 41.02108, 1.19957, 55.75676,
-     -140.30205, -55.33302, -37.04709, -100.53955, -13.38691, -16.33805, 83.77778],
-    [-21.31191, 40.11544, 6.72269, 32.23182, 49.2638, 17.24034, 62.38039,
-     -125.73055, -52.97584, -60.85765, -96.75855, -37.38838, 18.35097, 99.83197],
-    [-92.25926, -14.02881, 18.62, 70.4398, 45.21088, 6.86719, 136.9783,
-     -144.26523, -63.76463, -93.88975, -79.98613, -92.99057, 65.6388, 115.54201],
-    [-56.80246, -35.97674, 13.31604, 130.92103, 66.31624, 37.51758, 112.90757,
-     -163.84114, -100, -87.6421, -71.35173, -103.63334, 78.34156, 175],
-    [-57.77303, -35.72855, 14.2334, 128.89255, 66.3642, 38.12737, 112.03407,
-     -162.89901, -100, -88.2555, -70.42566, -103.14808, 78.13044, 175],
+    [23.76082, 88.9836, 31.56815, -137.99949, 30.97267, 24.66954, 15.50655,
+     -155.69955, -11.04249, -53.77016, -114.62984, 19.46839, -47.38474, 0.16145],
+    [24.79901, 89.60331, 33.39596, -134.70679, 28.99324, 24.11673, 15.48491,
+     -153.95215, -11.00187, -52.68952, -112.49302, 20.22824, -48.93161, 0.68604],
+    # Lift Tianhe J2 clear of its solar wing before unfolding the coupled arms.
+    [12.09022, 92.69256, 37.93979, -80.61167, 33.01321, 4.986, 25.65708,
+     -146.05613, -33.38607, -46.55796, -105.31321, 16.46522, -33.18789, 35.23345],
+    [3.34958, 88.91005, 41.06487, -43.40701, 35.778, -8.17142, 32.65312,
+     -140.62554, -48.78111, -42.3409, -100.3752, 13.87714, -22.35994, 58.9939],
+    [-8.40114, 82.21676, 33.27646, 4.09902, 40.8788, 1.71615, 56.03362,
+     -139.36995, -55.41483, -36.97889, -100.2498, -13.40055, -16.26055, 84.05464],
+    [-21.34162, 39.97237, 6.72177, 32.77794, 49.39827, 17.57218, 62.6221,
+     -125.19822, -53.18894, -61.02913, -96.63219, -37.47326, 18.37827, 100.07368],
+    [-92.07991, -13.79764, 18.12758, 70.80161, 45.44375, 6.89857, 137.08713,
+     -144.28628, -64.13678, -93.70967, -79.99483, -93.0394, 65.59711, 115.65084],
+    [-57.01593, -36.00513, 12.88792, 130.86042, 66.41771, 37.67852, 112.92857,
+     -164.03794, -100, -87.52455, -71.25932, -103.721, 78.24345, 175],
+    [-57.98967, -35.7699, 13.7801, 128.84626, 66.4692, 38.30993, 112.05616,
+     -163.11077, -100, -88.12945, -70.33081, -103.24219, 78.03416, 175],
 ]
 
 
@@ -287,40 +320,47 @@ def bridge(g, lower, upper, material, smooth=True):
         g.face((lower[i],lower[j],upper[j],upper[i]), material, smooth)
 
 
+def fitted_back(g, back, large, at_hull):
+    # Continue the two-flat large housing or round small housing down to the
+    # curved host. Its lower edge is cut to the hull with an open service bore.
+    outline = front_outline(1.453,-1.288,1.268) if large else circular(.749,64)
+    if large:
+        # Intersections with each flat can leave a long straight edge in the
+        # face outline. Subdivide it to follow the curved hull at the foot.
+        points=[]
+        for i,(x,y) in enumerate(outline):
+            u,v=outline[(i+1)%len(outline)]
+            count=max(1,math.ceil(math.hypot(u-x,v-y)/.095))
+            points.extend((x+(u-x)*j/count,y+(v-y)*j/count) for j in range(count))
+        outline=points
+    bore_scale = .56 if large else .72
+    outside = [g.vertex((x,y,back+.005)) for x,y in outline]
+    inside = [g.vertex((x*bore_scale,y*bore_scale,back+.005)) for x,y in outline]
+    last = outside
+    for ratio in np.linspace(1.,bore_scale,9):
+        foot=[]
+        for x,y in outline:
+            u,v=x*ratio,y*ratio
+            # An edge of the Tianhe shoulder can change slope within one face.
+            # The low neighbouring sample keeps the narrow contact band seated.
+            z=min(at_hull(u+dx,v+dy) for dx,dy in ((0,0),(.045,0),(-.045,0),(0,.045),(0,-.045)))
+            foot.append(g.vertex((u,v,z)))
+        bridge(g,foot,last,"pale" if large else "paint",last is outside)
+        last=foot
+    bridge(g,inside,last,"chassis")
+    bridge(g,outside,inside,"chassis",False)
+
+
 def build_seat(g, frame, face_offset, back, large):
-    top = back
-    mounting_ring(g, top, large)
-    # The load ring and skirts reach the actual pressure-body surface through
-    # the insulation. A thin annular lip meets the machined mounting ring.
-    radius = 1.035 if large else .735
-    rings = []
-    for r, level in ((radius*1.15,0), (radius*1.12,1), (radius*.98,2)):
-        ring = []
-        for x,y in circular(r):
-            skin = frame.height(x,y,covers=False)-face_offset
-            z = (skin-.025, skin+.050, top-.089)[level]
-            ring.append(g.vertex((x,y,z)))
-        rings.append(ring)
-    g.face(tuple(reversed(rings[0])), "chassis")
-    for low,high in zip(rings,rings[1:]):
-        bridge(g, low, high, "paint")
-    g.face(tuple(rings[-1]), "graphite")
-    # The harness enters the stationary back housing below the mating face.
-    # Connector pinout and routing under the blanket are not published geometry.
-    r = radius
-    g.box((-.34*r,.77*r,top-.27),(.54*r,.36*r,.31), "chassis",.04)
-    for x in (-.46*r,-.23*r):
-        a=Vector((x,.79*r,top-.27))
-        b=Vector((x,.99*r,top-.31))
-        c=Vector((x,1.13*r,frame.height(x,1.13*r)-face_offset+.025))
-        g.tube(a,b,.047 if large else .035,"dark",12)
-        g.tube(b,c,.047 if large else .035,"dark",12)
+    mounting_ring(g, back, large)
+    fitted_back(g,back,large,
+                lambda x,y: frame.height(x,y,covers=False)-face_offset-.035)
 
 
 def blanket(g, frame, face_offset, large, variant):
     # Narrow bonded edge of the insulation, following the native housing. Do
     # not stack a second square cover under the already-fitted target adaptor.
-    radius=1.17 if large else .835
+    radius=1.17 if large else .68
     rows=[]
     for ratio,dz in ((.965,-.012),(1.004,.043),(1.069,.047),(1.135,.026),(1.16,-.009)):
         row=[]
@@ -348,35 +388,6 @@ def link_interface(original, parent, collection, site_id, folding=False):
                 duplicate(child, copy)
         return copy
     return duplicate(original, parent)
-
-
-def flag_marking(geom, frame, face_offset):
-    """A single conformal painted surface on the existing white panel."""
-    # The coloured landmark restores the registration point visible in the
-    # 2023 elbow-camera view. All five stars are inlaid in the same triangles
-    # as the field, so the two colours cannot shimmer against one another.
-    outline = [(0,0), (30,0), (30,20), (0,20)]
-    points = [Vector(p) for p in outline]
-    boundaries = [[0,1,2,3]]
-    for x,y,r in ((5,15,3),(10,18,1),(12,16,1),(12,13,1),(10,11,1)):
-        first = math.pi/2 if r==3 else math.atan2(15-y, 5-x)
-        boundaries.append(list(range(len(points),len(points)+10)))
-        for k in range(10):
-            angle = first + math.pi*k/5
-            radius = r if k%2==0 else r*.381966
-            points.append(Vector((x+radius*math.cos(angle),y+radius*math.sin(angle))))
-    # Keep the tessellation fine enough to follow the bent cover between tips.
-    points.extend(Vector((x,y)) for x in range(0,31,3) for y in range(0,21,2))
-    vertices,_,faces,_,_,membership = delaunay_2d_cdt(points, [], boundaries, 0, 1e-6)
-    indices = []
-    for vertex in vertices:
-        x = -4.45 + (vertex.x-15)*.080
-        y = (vertex.y-10)*.080
-        indices.append(geom.vertex((x,y,frame.height(x,y)-face_offset+.012)))
-    for face, regions in zip(faces,membership):
-        if 0 in regions:
-            geom.face(tuple(indices[i] for i in face), "flagYellow" if len(regions)>1 else "flagRed")
-    return geom.finish()
 
 
 def add_fixed_connector_bank(Geometry, parent, collection, palette, name, folding=False):
@@ -425,7 +436,7 @@ def add_fixed_connector_bank(Geometry, parent, collection, palette, name, foldin
 
 def create_worksites(station_path, Geometry, empty, palette):
     bpy.context.view_layer.update()
-    surfaces = housing_surfaces(station_path)
+    surfaces = housing_surfaces(station_path, ("UD_FIXED_UNION_TH_NODE",))
     masters = {LARGE:bpy.data.objects["ARM_TH_ADAPTER"], SMALL:bpy.data.objects["ARM_WT_ADAPTER"]}
     roots = []
     for code in ("TH","WT","MT"):
@@ -436,7 +447,7 @@ def create_worksites(station_path, Geometry, empty, palette):
         root["stationRotation"] = (1., 0., 0., 0.)
         root["stationModule"] = code
         roots.append(root)
-        relocation_mechanism.build(code,root,collection,Geometry,empty,palette)
+        relocation_mechanism.build(code,root,collection,Geometry,empty,palette,surfaces)
         for site in (s for s in SITES if s.module == code):
             large = site.family == LARGE
             master = masters[site.family]
@@ -484,9 +495,16 @@ def create_worksites(station_path, Geometry, empty, palette):
             if site.id in APPROACH_ROUTES:
                 seat["approachRoutes"] = APPROACH_ROUTES[site.id]
             if site.id == "TH_BARREL":
-                seat["walkFromHome"] = ["home-park"]
+                seat["walkFromHome"] = ["MT_FORE"]
+                # With no Mengtian, the wrist takes the original home base.
+                # Turn the left solar wing edge-on for the final reach.
+                seat["walkAlternatives"] = {"core": ["home-park", "TH_RESOURCE", "home-base"]}
             if site.id == "MT_FLAG":
                 seat["walkFromHome"] = ["MT_FORE"]
+            if site.id == "WT_NODE_FLANK":
+                seat["walkFromHome"] = ["WT_FORE"]
+            if site.id == "WT_MID":
+                seat["walkFromHome"] = ["WT_AFT"]
             if site.id == "MT_MID":
                 seat["coordinatedPath"] = MENGTIAN_COMBINED_ROUTE
             saddle=Geometry("CSS_"+site.id+"_SADDLE",seat,(0,0,0),collection,palette)
@@ -496,15 +514,6 @@ def create_worksites(station_path, Geometry, empty, palette):
             blanket(fabric,frame,face_offset,large,("TH","WT","MT").index(code))
             fabric.finish()
             face=link_interface(master,seat,collection,site.id,site.folding)
-            if site.id=="MT_FLAG":
-                # The photographed national marking stays on its specific panel;
-                # the independently placed simulator foothold is further ventral.
-                flag_frame=SurfaceFrame(replace(site,face="flagFlank"),surfaces)
-                marking=Geometry("CSS_MT_FLAG_HULL_MARKING",root,(0,0,0),collection,palette)
-                paint=flag_marking(marking,flag_frame,0.)
-                paint.location=flag_frame.origin
-                paint.rotation_mode="QUATERNION"
-                paint.rotation_quaternion=flag_frame.rotation
             if site.folding:
                 folding_pin(face,collection,site.id,Geometry,empty,palette)
             if large:

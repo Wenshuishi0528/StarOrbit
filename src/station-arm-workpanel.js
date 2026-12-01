@@ -29,6 +29,16 @@ const reasons = {
   'support-removed': '原支撑舱已拆除，机械臂已回到本舱停泊位。',
   'layout-updated': '舱外工位已更新，旧作业路线已清除，机械臂已按新基座恢复。',
   'carrier-unavailable': '归还小臂需要原大臂。请先让它回到运输时的基座，并释放自由端。',
+  'carrier-occupied': '跨舱需要大臂接送。请先完成大臂的抓取或松开它的自由端。',
+  'clearing-solar-wing': '左太阳翼正在转动，为机械臂让出通道。',
+  'waiting-wing-clearance': '正在等待天和太阳翼转动空间，通道清空后机械臂会自动继续。',
+  'restoring-solar-wing': '正在恢复左太阳翼的原有角度。',
+  'solar-wing-obstructed': '左太阳翼的转动路径受到阻挡。',
+  'clearing-work-wings': '天和两片太阳翼正在让位，还需转动 {degrees}°。',
+  'restoring-work-wings': '机械臂已收纳，天和太阳翼回到原位还需转动 {degrees}°。',
+  'work-wings-obstructed': '天和太阳翼的转动路径受到阻挡。可在清障后继续抓取或归位。',
+  'raising-to-zenith': '自由端正在抬升至天和舱顶上方。',
+  'zenith-path-blocked': '天顶作业路径受阻。可调整构型或收纳后重试。',
   'already-combined': '这台机械臂已经接入组合。',
   'not-combined': '转接件已在悬挂架上。',
   'no-overlap': '两臂工作空间没有交集，请先换到较近的基座。',
@@ -122,7 +132,7 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
       setOptions(
         inputs.armSite,
         [...groups.values()],
-        (known && previous) || first?.id || state.base
+        (known && previous) || state.queuedTarget || state.autoTarget || first?.id || state.base
       );
       targets.set(surfaceArm, inputs.armSite.value);
     }
@@ -131,7 +141,11 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
     inputs.armCargoJob.hidden = mode !== 'payload';
     inputs.armFieldOps.hidden = mode !== 'surface' && mode !== 'pair';
     inputs.armReset.hidden = mode !== 'payload';
-    inputs.armSiteView.hidden = mode !== 'surface';
+    inputs.armSiteView.disabled = !target(true);
+    (mode === 'surface' ? inputs.armFieldSupports : inputs.armDetailSupports).append(
+      inputs.armSupports
+    );
+    inputs.armFieldSupports.hidden = mode !== 'surface';
     inputs.armSiteFilter.hidden = mode !== 'surface';
     inputs.armInstalled.hidden = mode !== 'payload';
     inputs.armFieldTitle.textContent = t(mode === 'pair' ? '组合臂转接件' : '舱面接合');
@@ -171,8 +185,11 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
     for (const { button, site } of pins)
       button.setAttribute('aria-pressed', String(site.id === targets.get(surfaceArm)));
   }
-  function target() {
-    return catalog.find((site) => site.id === targets.get(surfaceArm));
+  function target(forView = false) {
+    const selected = catalog.find((site) => site.id === targets.get(surfaceArm));
+    if (selected || !forView) return selected;
+    const state = operations.state(surfaceArm);
+    return catalog.find((site) => site.id === (state.contact || state.base));
   }
   function pairId() {
     return rigs.get(id)?.type === 'TH' ? id : partners.get(id);
@@ -218,68 +235,160 @@ export function createArmWorkpanel(inputs, operations, rigs, instanceName) {
       };
     }
     const selected = target();
+    if (state.autoTarget && !state.zenithRunning) {
+      const pending = state.queuedTarget || state.autoTarget;
+      const keepGoing = selected?.id === state.autoTarget && !!state.queuedTarget;
+      const progress = state.paused ? '已暂停' : state.queuedTarget ? '已安排改道' : '正前往此抓点';
+      return {
+        primary: {
+          verb: 'queue-site',
+          label: keepGoing ? '继续原路线' : selected?.id === pending ? progress : '改去这个抓点',
+          id: surfaceArm,
+          target: selected?.id,
+        },
+        secondary: state.queuedTarget
+          ? { verb: 'queue-site', label: '取消改道', id: surfaceArm, target: state.autoTarget }
+          : null,
+        canRedirect: !!selected && selected.id !== pending,
+        reason:
+          selected && selected.family !== (rigs.get(surfaceArm)?.type === 'TH' ? 'large' : 'small')
+            ? 'wrong-interface'
+            : null,
+      };
+    }
     const attachedSmall = state.combined && rigs.get(surfaceArm)?.type === 'WT';
     const occupied = state.coupler === 'large' && rigs.get(surfaceArm)?.type === 'TH';
+    if (selected?.id === state.base && !attachedSmall) {
+      const canRelease = !!state.contact && !occupied;
+      return {
+        primary: {
+          verb: 'release',
+          label: canRelease ? '保留此支撑，松开另一端' : '当前支撑位置',
+          id: surfaceArm,
+        },
+        hint: '这个接口已在支撑机械臂。选择下一个抓点即可继续。',
+        reason: canRelease ? null : 'current-base',
+      };
+    }
+    const next = state.contact && selected && selected.id !== state.contact;
     return {
       primary:
-        state.contact && attachedSmall
+        state.contact && attachedSmall && !next
           ? { verb: 'separate', label: '将小臂留在此抓点', id: state.partner, target: surfaceArm }
-          : state.contact
-            ? { verb: 'step', label: '换用抓点作基座', id: surfaceArm, target: state.contact }
-            : { verb: 'grapple', label: '接近并抓住', id: surfaceArm, target: selected?.id },
+          : next
+            ? { verb: 'grapple', label: '用另一端抓取', id: surfaceArm, target: selected.id }
+            : state.contact
+              ? { verb: 'step', label: '换用抓点作基座', id: surfaceArm, target: state.contact }
+              : { verb: 'grapple', label: '接近并抓住', id: surfaceArm, target: selected?.id },
       secondary: state.contact ? { verb: 'release', label: '松开自由端', id: surfaceArm } : null,
+      step: next && !attachedSmall ? { verb: 'step', label: '仅更换支撑端', id: surfaceArm } : null,
       hint:
         state.contact && attachedSmall
           ? '小臂已抓牢舱面。可以分离大臂，让小臂留在此处工作。'
           : state.contact
             ? '两端都有支撑。可将支撑换到新抓点，或单独松开自由端。'
-            : '从图上或列表中选择抓点，接合后可将它换作支撑基座。',
+            : '选择目的抓点。机械臂会自动接近，必要时途中换基座。',
       reason: occupied ? 'end-occupied' : !selected && !state.contact ? 'no-site' : null,
     };
   }
   function read(state, locked) {
     const stationName = (key) => labels.get(key) || '';
-    const combined = state.combined || state.coupler === 'both';
-    put(inputs.armBaseName, stationName(state.base) || t(combined ? '组合转接件' : '初始支座'));
+    const active = surfaceArm === id ? state : operations.state(surfaceArm);
+    const attached = active.combined && rigs.get(surfaceArm)?.type === 'WT';
+    const carrier = attached ? operations.state(active.partner) : null;
+    const fixedEnd = t(active.workingEnd === 'wrist' ? '肩端' : '腕端');
+    const workingEnd = t(active.workingEnd === 'wrist' ? '腕端' : '肩端');
+    const support = stationName(carrier?.base || active.base) || t('初始支座');
+    put(
+      inputs.armBaseName,
+      attached ? t('大臂 · {site}', { site: support }) : fixedEnd + ' · ' + support
+    );
     put(
       inputs.armEndName,
-      stationName(state.contact) ||
-        t(
-          state.combined && rigs.get(id)?.type === 'TH'
-            ? '已接合小臂'
-            : state.coupler === 'large' && rigs.get(id)?.type === 'TH'
-              ? '持有转接件'
-              : state.workingEnd === 'shoulder'
-                ? '肩端'
-                : '腕端'
-        )
+      active.contact
+        ? workingEnd + ' · ' + stationName(active.contact)
+        : active.berthLocked
+          ? workingEnd + ' · ' + stationName(active.park || surfaceArm + ':home-park')
+          : t(
+              active.combined && rigs.get(surfaceArm)?.type === 'TH'
+                ? '已接合小臂'
+                : active.coupler === 'large' && rigs.get(surfaceArm)?.type === 'TH'
+                  ? '持有转接件'
+                  : '{end} · 可移动',
+              { end: workingEnd }
+            )
     );
+    inputs.armZenith.hidden = mode !== 'surface' || !state.zenithSite;
+    if (!inputs.armZenith.hidden) {
+      const interlock = state.zenithReason;
+      const action = state.zenithRunning
+        ? '正在前往天顶'
+        : state.zenithReady
+          ? '驾驶天顶自由端'
+          : '移至天顶作业区';
+      const hint = interlock
+        ? reasonText(interlock)
+        : state.zenithRunning
+          ? state.paused
+            ? reasonText('paused')
+            : reasonText(state.phase) || '正在前往天顶'
+          : locked
+            ? reasonText('busy')
+            : state.zenithReady
+              ? '天顶基座已锁紧，自由端可按腕部镜头方向驾驶。'
+              : '大臂抓牢天和天顶基座后，松开另一端并抬到舱顶上方。';
+      put(inputs.armZenithAction, t(action));
+      put(inputs.armZenithHint, t(hint, { degrees: state.wingDegrees }));
+      inputs.armZenithAction.disabled = locked || !!interlock || !!state.zenithRunning;
+      inputs.armZenithAction.classList.toggle(
+        'arm-primary',
+        !!state.zenithReady && !state.zenithRunning
+      );
+    }
     if (mode !== 'surface' && mode !== 'pair') return {};
-    const active = surfaceArm === id ? state : operations.state(surfaceArm);
     const job = commands(active);
     const reach =
-      mode === 'surface' && !active.contact && target()
+      mode === 'surface' && job.primary.verb === 'grapple' && target()
         ? operations.inspect(surfaceArm, target().id)
         : null;
     const reason = job.reason || (reach?.ok === false ? reach.reason : null);
     const via = reach?.walkVia?.map(stationName).filter(Boolean);
-    put(
-      inputs.armFieldHint,
-      via?.length
-        ? t('自动作业将途经{sites}换基，再接近目标。', { sites: via.join(' → ') })
-        : t(job.hint)
-    );
+    let hint = job.hint ? t(job.hint) : '';
+    if (active.autoTarget && !active.zenithRunning && mode === 'surface') {
+      hint = active.queuedTarget
+        ? t('下一次抓牢后改去{site}。', { site: stationName(active.queuedTarget) })
+        : t('正前往{site}。途中可以改选抓点。', { site: stationName(active.autoTarget) });
+    } else if (reach?.ferry) {
+      hint = t('大臂将接上小臂，把它送到{site}。', { site: stationName(reach.ferry.site) });
+    } else if (reach?.returnVia) {
+      hint = t('将沿已走过的路线返回{site}，再抓取所选接口。', {
+        site: stationName(reach.returnVia),
+      });
+    } else if (via?.length) {
+      hint = t('自动作业将途经{sites}换基，再接近目标。', { sites: via.join(' → ') });
+    } else if (reach?.deposit) {
+      hint = t('小臂将在{site}与大臂分离，继续抓取所选接口。', {
+        site: stationName(active.contact),
+      });
+    } else if (reach?.handover) {
+      hint = t('由{site}支撑，松开{end}去抓所选接口。', {
+        site: stationName(active.contact),
+        end: t(active.workingEnd === 'wrist' ? '肩端' : '腕端'),
+      });
+    }
+    const inAuto = mode === 'surface' && !!active.autoTarget && !active.zenithRunning;
+    put(inputs.armFieldHint, reason && (!locked || inAuto) ? t(reasonText(reason)) : hint);
     put(inputs.armFieldAction, t(job.primary.label));
-    inputs.armFieldAction.disabled = locked || !!reason;
+    inputs.armFieldAction.disabled = (inAuto ? !job.canRedirect : locked) || !!reason;
     inputs.armFieldRelease.hidden = !job.secondary;
-    inputs.armFieldRelease.disabled = locked;
+    inputs.armFieldRelease.disabled = locked && !inAuto;
     if (job.secondary) put(inputs.armFieldRelease, t(job.secondary.label));
-    inputs.armSite.disabled = locked || (mode === 'pair' && !!state.combined);
+    inputs.armSite.disabled = (locked && !inAuto) || (mode === 'pair' && !!state.combined);
     inputs.armAllSites.disabled = locked;
     inputs.armPairSteps.hidden = !job.step;
     if (job.step) {
       put(inputs.armPairStep, t(job.step.label));
-      inputs.armPairStep.disabled = locked || !!reason;
+      inputs.armPairStep.disabled = locked || (mode === 'pair' && !!reason);
     }
     return {
       reason,

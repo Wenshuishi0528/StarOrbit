@@ -1,17 +1,7 @@
 import { Box3, Matrix4, Vector3 } from 'three';
-import { MeshBVH } from 'three-mesh-bvh';
+import { meshBoundsTree } from './mesh-bounds-tree.js';
 
-const geometryTrees = new WeakMap();
 let nextSample = 0;
-function triangleTree(geometry) {
-  if (geometry.boundsTree) return geometry.boundsTree;
-  let tree = geometryTrees.get(geometry);
-  if (!tree) {
-    tree = new MeshBVH(geometry, { indirect: true });
-    geometryTrees.set(geometry, tree);
-  }
-  return tree;
-}
 
 // Index the rigid meshes once in their own frame. Articulated solar wings
 // retain their actual selected pitch and roll throughout the transfer.
@@ -160,7 +150,7 @@ function makeProbe(carried, fixed, mayMate) {
         if (mayMate(moving, other)) continue;
         movingTransform.multiplyMatrices(other.inverse, matrix).multiply(moving.transform);
         if (
-          triangleTree(other.geometry).bvhcast(triangleTree(moving.geometry), movingTransform, {
+          meshBoundsTree(other.geometry).bvhcast(meshBoundsTree(moving.geometry), movingTransform, {
             intersectsTriangles: (a, b) => a.intersectsTriangle(b),
           })
         ) {

@@ -1,10 +1,10 @@
 import { Box3, Line3, Matrix4, Vector3 } from 'three';
-import { ExtendedTriangle, MeshBVH } from 'three-mesh-bvh';
+import { ExtendedTriangle } from 'three-mesh-bvh';
+import { meshBoundsTree } from './mesh-bounds-tree.js';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
 
 const units = VIEW_UNITS_PER_METRE;
 const sceneToMetres = new Matrix4().makeScale(1 / units, 1 / units, 1 / units);
-const existingTrees = new WeakMap();
 const origin = () => new Vector3();
 const tempTri = new ExtendedTriangle(),
   segment = new Line3(),
@@ -16,12 +16,6 @@ const localMin = new Vector3(),
   localMax = new Vector3(),
   localBounds = new Box3(),
   query = new Box3();
-function geometryTree(geometry) {
-  if (geometry.boundsTree) return geometry.boundsTree;
-  if (!existingTrees.has(geometry))
-    existingTrees.set(geometry, new MeshBVH(geometry, { indirect: true }));
-  return existingTrees.get(geometry);
-}
 export function hatchLocations(groups, types) {
   const sites = [];
   for (const [id, module] of Object.entries(groups)) {
@@ -196,7 +190,7 @@ export function createEvaObstacles(model, groups, hatch, footHardware) {
         .expandByPoint(localMin)
         .expandByPoint(localMax)
         .expandByScalar(radius * row.inv.getMaxScaleOnAxis());
-      geometryTree(geom).shapecast({
+      meshBoundsTree(geom).shapecast({
         intersectsBounds: (box) => box.intersectsBox(localBounds),
         intersectsTriangle: (tri) => {
           tempTri.a.copy(tri.a).applyMatrix4(row.pose);

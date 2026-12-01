@@ -9,6 +9,7 @@ import gzip
 from pathlib import Path
 
 from station_gltf import read_glb, rebuild_station
+from tianhe_wing_shell import prepare as prepare_wing_pockets
 
 
 def restore(station, workspace):
@@ -17,9 +18,9 @@ def restore(station, workspace):
     hosts = {nodes[i]["name"]: nodes[i] for i in doc["scenes"][doc.get("scene", 0)]["nodes"]}
     if all(any(nodes[i]["name"] == "HULL_" + code for i in hosts["module_" + code]["children"])
            for code in ("TH", "WT", "MT")):
-        return station
+        return prepare_wing_pockets(station, workspace)
     original = workspace / "v179-hulls.glb"
     original.write_bytes(gzip.decompress(Path(__file__).with_name("v179-hulls.glb.gz").read_bytes()))
     restored = workspace / "with-original-hulls.glb"
     rebuild_station(station, original, restored)
-    return restored
+    return prepare_wing_pockets(restored, workspace)

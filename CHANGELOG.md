@@ -1,5 +1,23 @@
 # Changelog / 更新记录
 
+## v1.90 · 2026-12-02
+
+开启自动追日时，天和左右短翼在机械臂暂停、抓牢舱面或抵达天顶后即可恢复追日。两翼分别检查转动路径，继续作业前先给机械臂留出空间。[操作说明](使用说明.md#机械臂作业)
+
+Tianhe’s solar wings resume Sun tracking independently when an arm pauses, latches onto a fixture or reaches its zenith work area. Each wing checks the path against the station and arms. Resuming an arm manoeuvre first restores the clearance it needs.
+
+## v1.89 · 2026-12-02
+
+天和大臂在「舱面抓点」可一键移至天顶作业区。抓稳天顶基座后，另一端松开、抬到舱顶上方，可用腕部镜头驾驶和原路收纳。天和两侧短翼的固定轴套嵌入舱壁，六台控制力矩陀螺补上圆顶端盖、带肋筒壳和两侧轴座，其中靠天顶的一台竖装在透空斜撑上。[机械臂操作](使用说明.md#机械臂作业) · [模型与实物对照](docs/station-arms.md#天和前锥的控制力矩陀螺)
+
+Tianhe’s large arm can now secure itself to the zenith fixture and raise its free end above the core module. From there, use the wrist camera to drive the arm or press Home to stow it. The two wing pivots sit in recessed sockets. The six exterior control moment gyroscopes have domed covers, ribbed housings and opposed trunnions. The upper unit stands in an open, diagonally braced mount.
+
+## v1.88 · 2026-12-02
+
+机械臂可按所选抓点自动换端、接力和改道，操作台顶部显示四个视角。对正天和天顶与两实验舱腹侧的抓点，在问天工作舱侧壁增加大臂基座。改正问天小臂两端的斜接、重建两实验舱专用转位机构与天和前锥控制力矩陀螺，修复梦天国旗闪烁，并校正天和太阳翼展开尺寸。[操作说明](使用说明.md#机械臂作业) · [本版核验](docs/verification.md#v188-机械臂抓点与舱外模型)
+
+The arms can change supports, travel between modules and accept a new destination during a grapple. The four camera views sit above the viewport. This update centres three grapple fixtures, adds a flush large-arm fixture on Wentian, revises both ends of its small arm, rebuilds the lab transfer mechanisms and Tianhe’s exterior gyros, corrects Tianhe’s deployed wing dimensions and removes flicker from Mengtian’s flag.
+
 ## v1.87 · 2026-12-02
 
 普通版腕端驾驶分为平移和转动。可选最近可见抓点，跟随腕摄提示对位，或按步骤把相机从货架搬到 A、B 安装座。翼板挡路时可定位对应控制并返回任务。改进七轴及十四轴求解，问天近限位俯仰更连贯。[操作说明](使用说明.md#机械臂作业) · [模型对照](docs/verification.md#v187-机械臂工作台)

@@ -302,14 +302,16 @@ export function verifyWristAndStow({ world, confirmHome, couple, go, th, wt, rem
     for (let frame = 0; frame < 6; frame++) jog(w, id, 'up');
     assert(frameError(origin, base.matrixWorld).metres < 0.000001);
     if (id === wt) {
-      w.wings[th].right.rotation.y = -Math.PI / 3;
+      // The 5.3 m-wide flight outline crosses this pose at -45 degrees.
+      const crossingAngle = -Math.PI / 4;
+      w.wings[th].right.rotation.y = crossingAngle;
       w.station.updateMatrixWorld(true);
       const before = w.task(id).angles.slice(),
         outcome = w.ops.jogTool(id, { right: 1 }, 0.08);
       assert.equal(outcome.reason, 'obstructed');
       assert(w.wings[th].right.getObjectByName(outcome.blocker.name)?.isMesh);
       assert.deepEqual(w.task(id).angles, before);
-      assert.equal(w.wings[th].right.rotation.y, -Math.PI / 3);
+      assert.equal(w.wings[th].right.rotation.y, crossingAngle);
       w.wings[th].right.rotation.y = 0;
       w.station.updateMatrixWorld(true);
     }

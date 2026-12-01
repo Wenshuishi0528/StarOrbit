@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
-import { bestAngles, wrap } from './orbit.js';
+import { acceleratedRaycast } from 'three-mesh-bvh';
+import { meshBoundsTree } from './mesh-bounds-tree.js';
+import { bestAngles, wrap, SOLAR_WING_DEGREES_PER_SECOND } from './orbit.js';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 const rad = THREE.MathUtils.degToRad;
 export class SolarTracker {
@@ -11,6 +12,7 @@ export class SolarTracker {
     this.targets = {};
     this.references = {};
     this.occluders = {};
+    this.armWingAngles = new WeakMap();
     this.hits = [];
     this.ray = new THREE.Raycaster();
     this.ray.firstHitOnly = true;
@@ -44,7 +46,7 @@ export class SolarTracker {
           this.meshes.push(o);
           o.castShadow = true;
           o.receiveShadow = true;
-          if (!o.geometry.boundsTree) computeBoundsTree.call(o.geometry);
+          meshBoundsTree(o.geometry);
           if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
           const record = {
             mesh: o,
@@ -124,10 +126,34 @@ export class SolarTracker {
   pose(id, a) {
     const r = this.api.rig[id];
     if (r.roll) r.roll.rotation.x = rad(a.roll);
-    r.left.rotation.y = rad(a.left);
-    r.right.rotation.y = rad(a.right);
+    r.left.rotation.y = rad(this.heldAngle(id, 'left') ?? a.left);
+    r.right.rotation.y = rad(this.heldAngle(id, 'right') ?? a.right);
     this.api.groups[id].updateMatrixWorld(true);
     this.updateBounds(id);
+  }
+  heldAngle(id, side = 'left') {
+    if (side === 'left' || side === 'right')
+      return this.armWingAngles.get(this.api.rig[id]?.[side]);
+  }
+  armWing(id, degrees, side = 'left') {
+    if (side !== 'left' && side !== 'right') return false;
+    // A replacement module in the same assembly slot has its own motors.
+    const joint = this.api.rig[id]?.[side];
+    if (!joint) return false;
+    if (degrees === null) {
+      this.armWingAngles.delete(joint);
+      return true;
+    }
+    const angles = this.api.state.angles[id];
+    if (!angles || !Number.isFinite(degrees)) return false;
+    this.armWingAngles.set(joint, degrees);
+    angles[side] = degrees;
+    if (this.occluders[id]) this.pose(id, angles);
+    else {
+      joint.rotation.y = rad(degrees);
+      this.api.groups[id].updateMatrixWorld(true);
+    }
+    return true;
   }
   blocked() {
     // World-space boxes cheaply reject whole ships, then individual parts. Any hit
@@ -186,6 +212,7 @@ export class SolarTracker {
         bestScore = -1;
       // Jointly test both wings, including mutual and body occlusion; this is a sampled local search.
       const candidates = [best, { ...prior }];
+      const freeSides = ['left', 'right'].filter((side) => this.heldAngle(id, side) === undefined);
       if (occlusion)
         for (const r of dual ? [-20, 0, 20] : [0])
           for (const p of [-20, 0, 20])
@@ -197,12 +224,17 @@ export class SolarTracker {
       for (const a of candidates) {
         this.pose(id, a);
         const q = this.score(id, sun, occlusion).fraction,
-          travel = Math.abs(wrap(a.roll - prior.roll)) + Math.abs(wrap(a.left - prior.left));
+          travel =
+            Math.abs(wrap(a.roll - prior.roll)) +
+            Math.max(0, ...freeSides.map((side) => Math.abs(wrap(a[side] - prior[side]))));
         if (q > bestScore + 1e-6 || (Math.abs(q - bestScore) < 1e-6 && travel < best.travel)) {
           bestScore = q;
           best = { ...a, travel };
         }
       }
+      // Keep computing the live sun target while a motor follows its arm task.
+      for (const side of ['left', 'right'])
+        if (this.heldAngle(id, side) !== undefined) best[side] = opt.pitch;
       this.targets[id] = best;
       this.references[id] = { roll: opt.roll, left: opt.pitch, right: opt.pitch };
       this.pose(id, prior);
@@ -231,10 +263,19 @@ export class SolarTracker {
       const a = this.api.state.angles[id];
       if (!a) continue;
       for (const key of ['roll', 'left', 'right']) {
+        const held = this.heldAngle(id, key);
+        if (held !== undefined) {
+          a[key] = held;
+          continue;
+        }
         const d = wrap(t[key] - a[key]);
-        a[key] = snap
-          ? t[key]
-          : wrap(a[key] + Math.sign(d) * Math.min(Math.abs(d), Math.abs(seconds) * 3));
+        const budget = Math.abs(seconds) * SOLAR_WING_DEGREES_PER_SECOND;
+        const safe =
+          key !== 'roll' && this.trackArmWing
+            ? this.trackArmWing(id, key, a[key], t[key], budget)
+            : undefined;
+        a[key] =
+          safe ?? (snap ? t[key] : wrap(a[key] + Math.sign(d) * Math.min(Math.abs(d), budget)));
       }
       this.pose(id, a);
     }

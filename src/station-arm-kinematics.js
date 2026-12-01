@@ -6,6 +6,13 @@ const ones = new Vector3(1, 1, 1),
   primes = [2, 3, 5, 7, 11, 13, 17];
 export const angleDistance = (a, b) => Math.max(...a.map((n, i) => Math.abs(n - b[i])));
 export const zeroAngles = () => Array(7).fill(0);
+export function jointLimitViolation(joints, q) {
+  if (!q || q.length !== joints.length) return joints[0];
+  // Rounded authoring values may differ from a stored limit in the last decimal.
+  return joints.find(
+    (j, i) => !Number.isFinite(q[i]) || q[i] < j.min - 1e-6 || q[i] > j.max + 1e-6
+  );
+}
 export function relativeFrame(parent, child) {
   parent.updateWorldMatrix(true, false);
   child.updateWorldMatrix(true, false);
@@ -110,6 +117,7 @@ export function createArmKinematics(rig) {
       candidates.push(joints.map((j, i) => j.min + (j.max - j.min) * halton(k, primes[i])));
     const solutions = [];
     for (const seed of candidates) {
+      if (jointLimitViolation(joints, seed)) continue;
       let q = seed.slice(),
         last = Infinity,
         stalled = 0;

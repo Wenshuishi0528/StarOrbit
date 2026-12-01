@@ -2,13 +2,22 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Group, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { computeBoundsTree } from 'three-mesh-bvh';
 import { assemblyPresetSlots, describeAssembly, placementMatrices } from '../src/assembly.js';
 import { readArmRig, createArmExercise, stationObstacles } from '../src/station-arm-rig.js';
 import { createStationArmOperations } from '../src/station-arm-operations.js';
-import { frameError, angleDistance } from '../src/station-arm-kinematics.js';
+import { SolarTracker } from '../src/solar.js';
+import {
+  createArmKinematics,
+  frameError,
+  angleDistance,
+  jointLimitViolation,
+} from '../src/station-arm-kinematics.js';
+import { pairedSweep } from '../src/station-arm-pair.js';
 import { VIEW_UNITS_PER_METRE } from '../src/missions.js';
 import { verifyWristAndStow } from './station-arm-wrist-checks.js';
+import { verifyCoordinatedWing } from './station-arm-solar-checks.js';
+import { verifySiteChains } from './station-arm-site-chains.js';
+import { verifyZenithDeparture } from './station-arm-zenith-checks.js';
 
 const bytes = await readFile(process.argv[2] || new URL('../assets/station.glb', import.meta.url));
 const { scene: source } = await new GLTFLoader().parseAsync(
@@ -25,7 +34,7 @@ const th = 'TH',
 const copy = (v) => JSON.parse(JSON.stringify(v));
 const position = (node) => node.getWorldPosition(new Vector3());
 
-function world(saved = {}, training = true) {
+function world(saved = {}, training = true, liveSolar = false) {
   const station = new Group(),
     groups = {},
     wings = {},
@@ -48,8 +57,6 @@ function world(saved = {}, training = true) {
   function geometry() {
     station.updateMatrixWorld(true);
     colliders = stationObstacles(groups, wings);
-    for (const mesh of colliders)
-      if (!mesh.geometry.boundsTree) computeBoundsTree.call(mesh.geometry);
     for (const t of tasks.values()) t.setObstacles(colliders);
   }
   for (const { id } of assembly.instances) add(id);
@@ -58,7 +65,28 @@ function world(saved = {}, training = true) {
     if (!tasks.has(id)) tasks.set(id, createArmExercise(rigs.get(id), saved[id], colliders));
     return tasks.get(id);
   };
-  const ops = createStationArmOperations({ groups, rigs, exercise: task, saved: saved.operations });
+  const tracker = liveSolar
+    ? new SolarTracker({
+        groups,
+        rig: wings,
+        model: station,
+        state: {
+          angles: Object.fromEntries(
+            Object.keys(groups).map((id) => [id, { roll: 0, left: 0, right: 0 }])
+          ),
+        },
+      })
+    : null;
+  tracker?.rebuild();
+  const ops = createStationArmOperations({
+    groups,
+    rigs,
+    exercise: task,
+    saved: saved.operations,
+    wingDrive: tracker && ((...args) => tracker.armWing(...args)),
+    wingTracking: () => !!tracker,
+  });
+  if (tracker) tracker.trackArmWing = ops.trackWing;
   ops.state(th);
   ops.state(wt);
   if (training) {
@@ -96,7 +124,7 @@ function world(saved = {}, training = true) {
     geometry();
     ops.rebuild();
   }
-  return { station, groups, wings, rigs, task, ops, act, finish, save, remove, reinstall };
+  return { station, groups, wings, rigs, task, ops, act, finish, save, remove, reinstall, tracker };
 }
 function confirmHome(w, id) {
   const { ops, rigs } = w,
@@ -200,6 +228,47 @@ function verifySupports(w, id) {
 // Walking includes both directions of the same seven joints. An installed
 // camera and all fixture bases stay with their original module.
 let w = world({ TH: { type: 'TH', payloadAt: 'A', destination: 'A', angles: Array(7).fill(0) } });
+{
+  const large = { rig: w.rigs.get(th), task: w.task(th) };
+  const small = { rig: w.rigs.get(wt), task: w.task(wt) };
+  assert.deepEqual(
+    [2, 4].map((i) => [large.rig.joints[i].min, large.rig.joints[i].max]),
+    [
+      [-150, 150],
+      [-150, 150],
+    ]
+  );
+  assert.deepEqual(
+    [2, 4].map((i) => [small.rig.joints[i].min, small.rig.joints[i].max]),
+    [
+      [-145, 140],
+      [-145, 145],
+    ]
+  );
+  const original = large.task.angles.slice(),
+    smallOriginal = small.task.angles.slice();
+  const outside = original.slice();
+  outside[4] += 360; // Same tool frame, different physical shaft winding.
+  const kin = createArmKinematics(large.rig),
+    goal = kin.forward(original);
+  assert(frameError(kin.forward(outside), goal).aligned);
+  assert.equal(large.task.probe(original, outside), large.rig.joints[4].node);
+  assert.equal(large.task.applyCoordinatedPose(outside), false);
+  assert.equal(
+    pairedSweep(
+      large,
+      small,
+      [...original, ...smallOriginal],
+      [...outside, ...smallOriginal],
+      true
+    ),
+    large.rig.joints[4].node
+  );
+  const solutions = kin.solve(goal, outside, { limit: 2, seeds: 0 });
+  assert(solutions.length && solutions.every((q) => !jointLimitViolation(large.rig.joints, q)));
+  assert.deepEqual(large.task.angles, original);
+  assert.deepEqual(small.task.angles, smallOriginal);
+}
 confirmHome(w, th);
 confirmHome(w, wt);
 verifySupports(w, th);
@@ -208,7 +277,8 @@ const camera = position(w.task(th).payload.object),
   fig = w.task(th).fixtures.A,
   originalFixture = position(fig);
 assert.equal(w.ops.inspect(wt, 'TH:TH_BARREL').reason, 'wrong-interface');
-assert.equal(w.ops.inspect(wt, remote).reason, 'out-of-reach');
+assert.equal(w.ops.inspect(wt, remote, { walk: false }).reason, 'out-of-reach');
+assert.deepEqual(w.ops.inspect(wt, remote).ferry, { owner: th, site: remote });
 go(w, th, 'TH:TH_RESOURCE');
 w.act(th, 'step');
 assert.equal(w.ops.state(th).workingEnd, 'shoulder');
@@ -285,6 +355,31 @@ assert(['A', 'B'].includes(w.task(th).payloadAt));
   assert(['A', 'B'].includes(w.task(wt).payloadAt));
 }
 
+// A v1.87 wrist latched off-centre cannot resume its old two-point support.
+// The separate Wentian arm can retain its unlocked wrist and installed camera.
+{
+  const previous = world({ [wt]: { type: 'WT', payloadAt: 'B', pan: 26 } }, false);
+  previous.act(wt, 'unberth');
+  go(previous, th, wt + ':WT_FORE');
+  const old = previous.save();
+  old.operations.layout = 2;
+  old[th].angles = [1.490012, 83.296888, 19.609576, -130.635996, -68.97519, -96.703119, 88.511591];
+  const updated = world(old, false);
+  confirmHome(updated, th);
+  assert.equal(updated.ops.state(th).reason, 'layout-updated');
+  assert.equal(updated.ops.state(wt).berthLocked, false);
+  assert.deepEqual(updated.task(wt).angles, previous.task(wt).angles);
+  assert.equal(updated.task(wt).payloadAt, 'B');
+  assert.equal(updated.task(wt).pan, 26);
+
+  go(updated, wt, wt + ':WT_AFT');
+  const oldSmall = updated.save();
+  oldSmall.operations.layout = 2;
+  const restoredSmall = world(oldSmall, false);
+  confirmHome(restoredSmall, wt);
+  assert.equal(restoredSmall.task(wt).payloadAt, 'B');
+}
+
 w = world();
 w.wings[th].right.rotation.y = -Math.PI / 4;
 w.station.updateMatrixWorld(true);
@@ -308,6 +403,7 @@ w.ops.stop();
 let saved = w.save(),
   fraction = saved.operations.arms[th].grips.wrist;
 assert(fraction > 0 && fraction < 1);
+saved.operations.layout = 2; // This suspended operation uses the unchanged resource berth.
 w = world(saved);
 assert(w.ops.state(th).paused);
 assert.equal(w.ops.snapshot().arms[th].grips.wrist, fraction);
@@ -330,6 +426,12 @@ jog(w, wt, 3, 0.6);
 assert(position(end).distanceTo(free) > 0.005);
 assert(w.ops.pairMetrics(th, wt).aligned);
 const joined = w.save();
+const oldCoupling = copy(joined);
+oldCoupling.operations.layout = 2;
+const recoveredPair = world(oldCoupling, false);
+confirmHome(recoveredPair, th);
+confirmHome(recoveredPair, wt);
+assert.equal(recoveredPair.ops.state(th).coupler, 'rack');
 w = world(joined);
 assert(w.ops.state(wt).combined);
 assert(w.ops.pairMetrics(th, wt).aligned);
@@ -386,11 +488,11 @@ w.act(th, 'park');
 confirmHome(w, th);
 w.reinstall(wt);
 confirmHome(w, wt);
-// The public grapple action transfers the support through the native aft
-// berth or the laboratory underside before reaching these two workstations.
+// The laboratory's underslung fixture supports approaches on both sides of the node.
 for (const [target, via] of [
-  [th + ':TH_BARREL', th + ':home-park'],
+  [th + ':TH_BARREL', mt + ':MT_FORE'],
   [mt + ':MT_FLAG', mt + ':MT_FORE'],
+  [wt + ':WT_NODE_FLANK', wt + ':WT_FORE'],
 ]) {
   w = world({}, false);
   assert.deepEqual(w.ops.inspect(th, target).walkVia, [via]);
@@ -403,6 +505,7 @@ for (const [target, via] of [
   w.act(th, 'park');
   confirmHome(w, th);
 }
+verifyCoordinatedWing(world, th, confirmHome);
 // Closing the workbench hides the fixtures. It may interrupt assisted
 // centering, a grip stroke, or a manually commanded camera handoff.
 for (const id of [wt, th]) {
@@ -429,6 +532,15 @@ for (const id of [wt, th]) {
 
   const midGrip = w.save(),
     returning = world(midGrip, false);
+  if (id === wt) {
+    const priorLayout = copy(midGrip);
+    priorLayout.operations.layout = 2;
+    const recovered = world(priorLayout, false);
+    confirmHome(recovered, wt);
+    assert.equal(recovered.task(wt).transfer, null);
+    assert.equal(recovered.task(wt).payloadAt, 'rack');
+    assert.equal(recovered.ops.snapshot().job, null);
+  }
   assert(returning.ops.parkAll().ok);
   assert.equal(returning.task(id).transfer.progress, partial);
   returning.finish();
@@ -463,6 +575,8 @@ for (const id of [wt, th]) {
   assert.equal(legacy.payloadAt, 'A');
 }
 verifyWristAndStow({ world, confirmHome, couple, go, th, wt, remote });
+verifySiteChains({ world, confirmHome, th, wt, mt });
+verifyZenithDeparture({ world, confirmHome, th, wt, mt });
 console.log(
   'Verified physical station walking, docking, wing obstruction, two-arm capture, cross-module handover, recovery and suspended programs.'
 );

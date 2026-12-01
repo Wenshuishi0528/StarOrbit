@@ -26,6 +26,7 @@ import wentian_terminal
 import tianhe_surfaces
 import tianhe_wing
 import lab_surfaces
+import mengtian_flag
 import xuntian_surfaces
 import xuntian_yoke
 import vehicle_wing_surfaces
@@ -53,14 +54,16 @@ SPECS = {
                   "transit": (10, 6.2, 12.2),"couplerRack":(-18.,1.575,5.45)},
     },
     "WT": {
-        "anchor": (49.7, -7.55, -6.0), "rotation": (1, 0, 0, math.pi / 2),
+        "anchor": (49.7, -7.16, -6.0), "rotation": (1, 0, 0, math.pi / 2),
         # Liu et al., Machines 14, 284, Table 1: 2080 mm links, 430 mm wrist/shoulder
         # offsets, 387 mm elbow offset, 716.1 mm terminal dimension. Five units/metre.
         "boom": 10.4, "boom_r": .46, "housing": .70, "elbow_span": 1.935,
         "extension": 2.15, "offset": 2.15, "rise": 3.5805, "roll": 1.71, "face": .36,
         # Both terminals stow normally to the same flat side of the airlock.
         "fold": (0,0,0,0,0,0,0),
-        "sites": {"rack": (13.5, 3, .8), "A": (16.5, 6, 1.6), "B": (18, 1.5, .8), "transit": (8.5, 2.3, 8.0)},
+        # These three brackets and the clearance waypoint stay at their
+        # existing hull-relative positions as both stow berths recess 78 mm.
+        "sites": {"rack": (13.5, 3, 1.19), "A": (16.5, 6, 1.99), "B": (18, 1.5, 1.19), "transit": (8.5, 2.3, 8.39)},
     },
 }
 
@@ -346,13 +349,14 @@ def create_arm(code, palette,surfaces):
     xyz = [Vector(pos) for pos in (
         (0,0,roll), (sx,0,high), (sx,sy,high), (sx+length,sy,high),
         (sx,sy+elbow,high), (sx,width,high), (0,width,roll))]
-    if not big:
-        # The yaw axes extend along X. Their bearings can sit inboard on the
-        # same axis line without changing FK or either 2.08 m link span.
-        xyz[1].x = xyz[5].x = 1.12
     parent, prev = moving, Vector((0,0,0))
     joints = []
     for index, (origin, axis, limits) in enumerate(zip(xyz, AXES, LIMITS)):
+        if big and index in (2,4):
+            # Symmetric shoulder/wrist pitch work limits for this simulation.
+            # CN116408802A Table 1 models the seven-axis CMM with ±270°.
+            # The Wentian flank approach uses +147.435° at the free wrist.
+            limits = (-150, 150)
         if not big and index == 3:
             # Simulation limit, not a flight stop. Retain the published link
             # offsets while keeping the training reach close to the quoted 5.6 m.
@@ -422,12 +426,18 @@ def create_arm(code, palette,surfaces):
         housing(g, xyz[i], AXES[i], r*(1.05 if i == 3 else 1), code)
         if not big:
             harness(g, xyz[i], r, -1 if i < 4 else 1)
+            if i in (1,5):
+                wentian_terminal.yaw_shaft(g,xyz[i],sx)
         g.finish()
     for idx, following in ((1,2),(4,5)):
         g = mesh("shoulder_yoke" if idx == 1 else "wrist_yoke", idx)
         a, b = xyz[idx], xyz[following]
-        g.tube(a, b, .53*r, "fabric")
-        g.hoop(a.lerp(b,.52), Y, .58*r,.51*r,.13*r,"silver")
+        if big:
+            g.tube(a, b, .53*r, "fabric")
+            g.hoop(a.lerp(b,.52), Y, .58*r,.51*r,.13*r,"silver")
+        else:
+            yaw,pitch=(a,b) if idx==1 else (b,a)
+            wentian_terminal.pitch_coupling(g,yaw,pitch)
         g.finish()
     elbow_end = xyz[3] + Y*elbow
     g = mesh("boom_A", 2)
@@ -520,6 +530,7 @@ def wing_hooks(name):
 
 
 def graft(station,parts,destination):
+    mengtian_flag.preserve_export(station,parts)
     rebuild_station(station,parts,destination,OWNERS,wing_hooks("integrate_wing_drives"),
                     tianhe_wing.inner_print_block)
 
@@ -578,6 +589,11 @@ def main():
             if args.from_blend:
                 bpy.ops.wm.open_mainfile(filepath=str(args.blend))
                 roots=[bpy.data.objects[name] for name in RIGS]
+                # Older arm-only scenes carry the separate decal under
+                # WORKSITES_MT. The exterior below now supplies its painted panel.
+                decal=bpy.data.objects.get(mengtian_flag.OLD_MARKING)
+                if decal is not None:
+                    bpy.data.objects.remove(decal,do_unlink=True)
                 palette=make_materials()
                 # Reuse the already edited rig palette for the new exterior.
                 for key,ma in palette.items():

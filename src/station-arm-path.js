@@ -1,9 +1,14 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { angleDistance, frameError } from './station-arm-kinematics.js';
+import { angleDistance, frameError, jointLimitViolation } from './station-arm-kinematics.js';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
-const rounded = (q) => q.map((n) => Math.round(n * 10) / 10).join(',');
+// A Tianhe wrist can graze a locating pin for less than 0.2° of joint travel.
+// Screen candidate branches cheaply, then verify each edge selected for motion.
+export const ARM_SWEEP_DEGREES = 0.12;
+const SEARCH_SWEEP_DEGREES = 1.2;
 export function armPath(arm, goal, preferred = [], start = arm.task.angles) {
   const rig = arm.rig;
+  if (jointLimitViolation(rig.joints, start) || jointLimitViolation(rig.joints, goal))
+    return { reason: 'pose-unreachable' };
   if (angleDistance(start, goal) < 0.012) return { path: [] };
   const middle = [rig.poses.clear, rig.poses.transit].filter(Boolean),
     options = [
@@ -24,7 +29,8 @@ export function armPath(arm, goal, preferred = [], start = arm.task.angles) {
       options.push([q, goal]);
     }
   }
-  const cache = new Map();
+  const cache = new Map(),
+    verified = new Set();
   let blocker = null;
   for (const route of options) {
     let previous = start,
@@ -32,8 +38,8 @@ export function armPath(arm, goal, preferred = [], start = arm.task.angles) {
     const result = [];
     for (const q of route) {
       if (angleDistance(previous, q) < 0.012) continue;
-      const key = rounded(previous) + '|' + rounded(q);
-      if (!cache.has(key)) cache.set(key, arm.task.probe(previous, q));
+      const key = previous.join(',') + '|' + q.join(',');
+      if (!cache.has(key)) cache.set(key, arm.task.probe(previous, q, SEARCH_SWEEP_DEGREES));
       const hit = cache.get(key);
       if (hit) {
         blocker = hit;
@@ -43,7 +49,24 @@ export function armPath(arm, goal, preferred = [], start = arm.task.angles) {
       result.push(q.slice());
       previous = q;
     }
-    if (ok) return { path: result };
+    if (ok) {
+      let from = start;
+      for (const q of result) {
+        const key = from.join(',') + '|' + q.join(',');
+        if (!verified.has(key)) {
+          const hit = arm.task.probe(from, q);
+          if (hit) {
+            cache.set(key, hit);
+            blocker = hit;
+            ok = false;
+            break;
+          }
+          verified.add(key);
+        }
+        from = q;
+      }
+      if (ok) return { path: result };
+    }
   }
   return { reason: 'obstructed', blocker };
 }
@@ -63,6 +86,97 @@ export function withdraw(arm, matingWorld, supportWorld, seated, clearance) {
     q = next;
   }
   return { path };
+}
+
+// Connect a free pose to one of the verified stand-off poses. The two trees
+// only retain edges that pass the same joint sweep used during motion.
+function connectApproaches(arm, start, goals) {
+  if (!goals.length) return null;
+  const startTree = [{ q: start }],
+    goalTree = goals.map((g) => ({ q: g.q, finish: g.finish }));
+  let seed = 191;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const pick = (nodes) => nodes[Math.floor(random() * nodes.length)];
+  function verifyBranch(tree, node) {
+    const edges = [];
+    for (; node.parent && !node.verified; node = node.parent) edges.push(node);
+    for (const child of edges.reverse()) {
+      if (arm.task.probe(child.parent.q, child.q)) {
+        // Every descendant inherits this blocked edge. Keep the other
+        // branches available for a connection around the obstacle.
+        const blocked = new Set([child]);
+        for (const entry of tree) if (blocked.has(entry.parent)) blocked.add(entry);
+        for (let i = tree.length - 1; i >= 0; i--) if (blocked.has(tree[i])) tree.splice(i, 1);
+        return false;
+      }
+      child.verified = true;
+    }
+    return true;
+  }
+  function extend(tree, target) {
+    let nearest = tree[0],
+      best = Infinity;
+    for (const node of tree) {
+      const distance = node.q.reduce((sum, v, i) => sum + (v - target[i]) ** 2, 0);
+      if (distance < best) {
+        best = distance;
+        nearest = node;
+      }
+    }
+    const gap = angleDistance(nearest.q, target);
+    if (gap < 0.001) return nearest;
+    const t = Math.min(1, 34 / gap);
+    const q = nearest.q.map((v, j) => v + (target[j] - v) * t);
+    if (arm.task.probe(nearest.q, q, SEARCH_SWEEP_DEGREES)) return null;
+    const node = { q, parent: nearest, finish: nearest.finish };
+    tree.push(node);
+    return node;
+  }
+  function trace(node) {
+    const result = [];
+    for (; node; node = node.parent) result.push(node.q);
+    return result;
+  }
+  for (let i = 0; i < 80; i++) {
+    const a = i % 2 ? startTree : goalTree,
+      b = i % 2 ? goalTree : startTree;
+    const bias = random(),
+      centre = pick(a).q;
+    const sample =
+      bias < 0.15
+        ? pick(b).q
+        : arm.rig.joints.map((joint, j) =>
+            bias > 0.85
+              ? joint.min + random() * (joint.max - joint.min)
+              : Math.max(
+                  joint.min,
+                  Math.min(joint.max, centre[j] + (random() - 0.5) * (bias < 0.5 ? 80 : 220))
+                )
+          );
+    const one = extend(a, sample);
+    if (!one) continue;
+    let two;
+    for (let j = 0; j < 12; j++) {
+      two = extend(b, one.q);
+      if (!two || angleDistance(two.q, one.q) < 0.001) break;
+    }
+    if (!two || angleDistance(two.q, one.q) >= 0.001) continue;
+    if (!verifyBranch(a, one) || !verifyBranch(b, two)) continue;
+    const first = i % 2 ? one : two,
+      last = i % 2 ? two : one;
+    const route = [...trace(first).reverse(), ...trace(last).slice(1)];
+    for (let lo = 0; lo + 2 < route.length; lo++)
+      for (let hi = route.length - 1; hi > lo + 1; hi--)
+        if (
+          !arm.task.probe(route[lo], route[hi], SEARCH_SWEEP_DEGREES) &&
+          !arm.task.probe(route[lo], route[hi])
+        ) {
+          route.splice(lo + 1, hi - lo - 1);
+          break;
+        }
+    return [...route.slice(1), ...last.finish];
+  }
+  return null;
 }
 
 // Guide a nearly seated end along a short straight segment in workspace.
@@ -98,7 +212,7 @@ export function reachFrame(
   arm,
   targetWorld,
   supportWorld,
-  { preferred, via = [], departure, exact, initial = arm.task.angles } = {}
+  { preferred, via = [], departure, exact, initial = arm.task.angles, explore = false } = {}
 ) {
   const support = new Vector3().setFromMatrixPosition(supportWorld),
     wanted = new Vector3().setFromMatrixPosition(targetWorld);
@@ -120,8 +234,10 @@ export function reachFrame(
     prefix = leave.path;
   }
   const start = prefix.at(-1) || q0;
+  const approaches = [];
   let blocker;
   function trySolution(q) {
+    if (jointLimitViolation(arm.rig.joints, q)) return null;
     if (!frameError(kin.forward(q), goal).aligned) return null;
     if (arm.supportEnd === 'wrist') {
       // A small angular residual at a reverse-chain support is magnified
@@ -169,6 +285,12 @@ export function reachFrame(
       }
     }
     if (!route.path) {
+      if (
+        explore &&
+        approaches.length < 6 &&
+        approaches.every((a) => angleDistance(a.q, approach) > 4)
+      )
+        approaches.push({ q: approach, finish: [...retreat.path.reverse(), q] });
       blocker = route.blocker || blocker;
       return null;
     }
@@ -185,5 +307,22 @@ export function reachFrame(
       const route = trySolution(q);
       if (route) return route;
     }
+  if (explore && !exact) {
+    // IK at the face alone can miss a different elbow branch that allows a
+    // straight insertion. Seed from the outer end of the approach as well.
+    const standOff = targetWorld
+      .clone()
+      .multiply(new Matrix4().makeTranslation(0, 0, clearance * VIEW_UNITS_PER_METRE));
+    const outerGoal = kin.localGoal(standOff, supportWorld, arm.supportEnd);
+    for (const outer of kin.solve(outerGoal, start, { limit: 9, seeds: 36 })) {
+      if (arm.task.probe(outer, outer)) continue;
+      const seated = kin.solve(goal, outer, { limit: 1, seeds: 0, precise: true })[0];
+      if (!seated) continue;
+      const route = trySolution(seated);
+      if (route) return route;
+    }
+    const route = connectApproaches(arm, start, approaches);
+    if (route) return { path: [...prefix, ...route] };
+  }
   return { reason: blocker ? 'obstructed' : 'pose-unreachable', blocker };
 }

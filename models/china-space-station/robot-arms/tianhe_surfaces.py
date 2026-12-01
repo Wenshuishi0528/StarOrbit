@@ -1,18 +1,17 @@
-"""Tianhe's articulated wing hardware at the V28 mounting axes.
-
-The as-authored cabin shells, covers and exterior equipment are raw V1.79
-meshes in HULL_TH. Only the two operating wing joints are constructed here.
-"""
+"""Tianhe's authored exterior hardware on the retained V1.79 pressure hull."""
 import math
 import bpy
 from mathutils import Vector
 from exterior_source import Source
 from tianhe_wing import drive_geometry, build_arrays
+import tianhe_cmg
 
 
 def owns_legacy(code, name):
-    return code == "TH" and name in ("SURFACE_TH","TH_V02_RELOCATION_BASE_MENGTIAN",
-                                     "TH_V02_RELOCATION_BASE_WENTIAN")
+    return code == "TH" and (name in ("SURFACE_TH","TH_V02_RELOCATION_BASE_MENGTIAN",
+                                      "TH_V02_RELOCATION_BASE_WENTIAN")
+                             or name.startswith(tianhe_cmg.LEGACY_UNITS)
+                             or name in tianhe_cmg.LEGACY_LOOMS)
 
 
 def pigment(name,rgb,metal,rough):
@@ -51,7 +50,7 @@ def eva_guard(g):
 def build_surfaces(code, station_path, Geometry, empty, palette):
     if code != "TH":
         raise ValueError(code)
-    collection = bpy.data.collections.new("Tianhe · wing mechanisms")
+    collection = bpy.data.collections.new("Tianhe · exterior hardware")
     bpy.context.scene.collection.children.link(collection)
     root = empty("SURFACE_TH", collection)
     materials = dict(palette)
@@ -65,7 +64,9 @@ def build_surfaces(code, station_path, Geometry, empty, palette):
         return Geometry(name, root, (0,0,0), collection, materials)
     eva_guard(make("TH_EVA_HATCH_FLARED_GUARD"))
     drive_geometry(make)
-    build_arrays(Source(station_path), root, collection, materials["splice"])
+    source = Source(station_path)
+    tianhe_cmg.build(root, collection, source.tree("TH","Shoulder"), Geometry, empty, materials)
+    build_arrays(source, root, collection, materials["splice"])
     root["stationModule"] = code
     root["stationOrigin"] = (0.,0.,0.)
     root["stationRotation"] = (1.,0.,0.,0.)

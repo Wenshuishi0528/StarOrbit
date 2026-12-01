@@ -2,7 +2,7 @@
 import math
 import bpy
 from mathutils import Matrix, Quaternion, Vector
-from station_worksites import TH_SMALL_COVERS, add_fixed_connector_bank, link_interface
+from station_worksites import TH_SMALL_COVERS, add_fixed_connector_bank, fitted_back, link_interface
 
 X,Y,Z=(Vector(v) for v in ((1,0,0),(0,1,0),(0,0,1)))
 COUPLER_SEPARATION=1.62
@@ -46,6 +46,16 @@ def home(root,spec,code,pose,master,which,geom,empty,surfaces,back):
     site["stationPhase"]="initial-stow"
     site["worksiteRole"]="initialBase" if which=="BASE" else "stowBerth"
     site["placementBasis"]="user-preserved" if code=="TH" else "documented-section" if which=="BASE" else "simulation-shared"
+    if code=="TH" and which=="PARK":
+        # With the wrist on the aft berth the free shoulder passes outboard of
+        # the conical hull before beginning its straight 320 mm capture stroke.
+        site["preferredAngles"]={"TH_RESOURCE":(118.6445944,74.2433663,134.4185561,95.9766425,22.431504,-41.1977376,161.5350234)}
+        site["approachRoutes"]={"TH_RESOURCE":[(33.42034,-23.14486,-103.79435,126.03619,-15.03343,50.07153,120.02896)]}
+    if code=="TH" and which=="BASE":
+        # The resource berth supports the shoulder while the wrist returns
+        # to this socket for a reverse-chain reach toward the zenith.
+        site["preferredAngles"]={"TH_RESOURCE":(23.9117314,-2.7252579,-144.6271337,97.7266438,15.1877068,50.8293271,140.1343011)}
+        site["approachRoutes"]={"TH_RESOURCE":[(23.31707,88.25711,31.42023,-137.55668,29.88962,24.98762,14.79886)]}
     if code=="WT" and which=="PARK":
         # A teaching assignment, not identification of a flight-lettered site.
         site["worksiteRole"]="stowAndWalk"
@@ -59,22 +69,27 @@ def home(root,spec,code,pose,master,which,geom,empty,surfaces,back):
         add_fixed_connector_bank(type(geom),site,geom.collection,geom.palette,
                                  prefix+"_HOME_"+which+"_FIXED_CONNECTORS")
     saddle=type(geom)(prefix+("_passive_fixture" if which=="BASE" else "_park_fixture"),site,(0,0,0),geom.collection,geom.palette)
-    radius=1.12 if code=="TH" else .68
-    skin=contact(spec,surfaces,code,pose)
-    rings=[[],[],[]]
-    for i in range(48):
-        a=i*math.tau/48
-        x,y=radius*math.cos(a),radius*math.sin(a)
-        q=skin(x*1.025,y*1.025)
-        rings[0].append(saddle.vertex(q))
-        rings[1].append(saddle.vertex((x*1.01,y*1.01,back-.065)))
-        rings[2].append(saddle.vertex((x,y,back)))
-    saddle.face(tuple(reversed(rings[0])),"paint")
-    for low,high in zip(rings,rings[1:]):
-        for i in range(48):
-            j=(i+1)%48
-            saddle.face((low[i],low[j],high[j],high[i]),"paint",True)
-    saddle.face(tuple(rings[-1]),"silver")
+    skin=contact(spec,surfaces,code,pose,TH_TREES[:2] if code=="TH" else WT_TREES)
+    if code=="WT":
+        # The sealed rear of each fixed socket is recessed into the airlock
+        # platform. A shallow annular flange carries it at deck level, with
+        # an open centre behind the three capture slots.
+        profile=((.65,0.),(.78,0.),(.805,.040),(.805,.055),(.766,.087),(.65,.087))
+        rings=[]
+        for radius,height in profile:
+            ring=[]
+            for i in range(48):
+                a=i*math.tau/48
+                x,y=radius*math.cos(a),radius*math.sin(a)
+                ring.append(saddle.vertex(skin(x,y)+Z*height))
+            rings.append(ring)
+        for low,high in zip(rings,rings[1:]+rings[:1]):
+            for i in range(48):
+                j=(i+1)%48
+                saddle.face((low[i],low[j],high[j],high[i]),"paint")
+        saddle.finish()
+        return site
+    fitted_back(saddle,back,True,lambda x,y:skin(x,y).z)
     saddle.finish()
     return site
 

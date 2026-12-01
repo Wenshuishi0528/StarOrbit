@@ -19,6 +19,8 @@ const sources = [
     'https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=D2BEB6786790C70BBB1D1E4682A1491D',
   ],
   ['天和研制论文', 'https://doi.org/10.1360/SST-2021-0507'],
+  ['大臂关节设计', 'https://patents.google.com/patent/CN115401719B/zh'],
+  ['大臂照料构型研究', 'https://patents.google.com/patent/CN116408802A/zh'],
   [
     '大臂抓取试验',
     'https://www.cmse.gov.cn/dmt/cbw/zrht/2022nian/2022dlq/202302/t20230223_52833.html',
@@ -96,6 +98,13 @@ export function renderArmReference(container, { rig, tool, site }) {
     )
   );
   line('h3', t('实物依据与星轨布置'));
+  if (rig?.type === 'TH')
+    line(
+      'p',
+      t(
+        '天和大臂的肩、腕俯仰关节（J3、J5）在星轨中各可转动 ±150°。这个仿真范围经过舱外抓取和避碰验证。'
+      )
+    );
   line(
     'p',
     t(
@@ -115,6 +124,7 @@ export function renderArmReference(container, { rig, tool, site }) {
     'user-preserved': '所选工位保留星轨的下方双座收纳设定。',
     'simulation-shared': '星轨将这个腕端收纳座兼作问天四个小臂爬行点之一。',
     simulated: '该工位的精确周向与轴向位置为仿真取值。',
+    'user-reconstruction': '此处按星轨指定的舱面圆盖位置增设大臂抓点。',
   }[site?.object?.userData?.placementBasis];
   if (evidence) line('p', t(evidence));
   const nav = line('nav', '');

@@ -7,14 +7,6 @@
     <button id="armClose" type="button" data-copy="退出作业"></button>
   </nav>
 </header>
-<div class="arm-view">
-  <div id="armViewport" tabindex="0" role="region" data-label="机械臂三维操作视窗"></div>
-  <div id="armSiteMarkers"></div>
-  <div id="armReticle" aria-hidden="true" hidden></div>
-  <output id="armContact" data-copy="接口已对准" hidden></output>
-  <div id="armMarker" aria-hidden="true" hidden><i></i><span></span></div>
-  <div class="arm-feedback"><p id="armNotice" role="status" aria-atomic="true"></p><button type="button" id="armOpenWing" data-copy="调整受阻翼板" hidden></button></div>
-</div>
 <div class="arm-camera-bar">
   <div class="arm-view-actions" role="group" data-label="视角选择">
     <button id="armExternal" type="button" data-copy="外部视角"></button>
@@ -24,6 +16,14 @@
     <button id="armInstalled" type="button" data-copy="舱外相机"></button>
   </div>
   <label class="arm-light"><input type="checkbox" id="armLight" checked><span data-copy="作业照明"></span></label>
+</div>
+<div class="arm-view">
+  <div id="armViewport" tabindex="0" role="region" data-label="机械臂三维操作视窗"></div>
+  <div id="armSiteMarkers"></div>
+  <div id="armReticle" aria-hidden="true" hidden></div>
+  <output id="armContact" data-copy="接口已对准" hidden></output>
+  <div id="armMarker" aria-hidden="true" hidden><i></i><span></span></div>
+  <div class="arm-feedback"><p id="armNotice" role="status" aria-atomic="true"></p><button type="button" id="armOpenWing" data-copy="调整受阻翼板" hidden></button></div>
 </div>
 <aside class="arm-rail" data-label="作业控制">
   <section id="armKeyPanel" hidden aria-labelledby="armKeysTitle">
@@ -87,15 +87,20 @@
     </section>
     <section id="armFieldOps">
       <h3 id="armFieldTitle"></h3>
+      <div id="armFieldSupports"></div>
+      <div id="armZenith" class="arm-zenith" hidden>
+        <button id="armZenithAction" type="button" aria-describedby="armZenithHint"></button>
+        <p id="armZenithHint"></p>
+      </div>
       <label class="arm-field" for="armSite"><span id="armSiteLabel"></span><select id="armSite"></select></label>
-      <label id="armSiteFilter" class="arm-training"><input type="checkbox" id="armAllSites"><span data-copy="也显示其他型号的接口"></span></label>
-      <p id="armFieldHint"></p>
+      <p id="armFieldHint" aria-live="polite"></p>
       <div class="arm-actions">
         <button id="armFieldAction" type="button" class="arm-primary"></button>
         <button id="armFieldRelease" type="button"></button>
       </div>
+      <label id="armSiteFilter" class="arm-training"><input type="checkbox" id="armAllSites"><span data-copy="也显示其他型号的接口"></span></label>
       <details id="armPairSteps" class="arm-disclosure" hidden>
-        <summary data-copy="分步接合"></summary>
+        <summary data-copy="分步操作"></summary>
         <div class="arm-detail-body"><button id="armPairStep" type="button"></button></div>
       </details>
     </section>
@@ -167,7 +172,7 @@
     <details class="arm-disclosure" id="armTelemetry">
       <summary data-copy="支撑与对位"></summary>
       <div class="arm-detail-body">
-        <div class="arm-attachment"><span data-copy="支撑位置"></span><output id="armBaseName"></output><span data-copy="自由端"></span><output id="armEndName"></output></div>
+        <div id="armDetailSupports"><div class="arm-attachment" id="armSupports"><span data-copy="支撑位置"></span><output id="armBaseName"></output><span data-copy="另一端"></span><output id="armEndName"></output></div></div>
         <div class="arm-metrics" id="armMetrics"><div><span data-copy="位置偏差"></span><output id="armDistance"></output></div><div><span data-copy="姿态偏差"></span><output id="armError"></output></div></div>
       </div>
     </details>

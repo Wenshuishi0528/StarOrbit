@@ -371,8 +371,11 @@ function applyAngles() {
   for (const k of Object.keys(groups)) {
     const a = state.angles[k];
     if (rig[k].roll) rig[k].roll.rotation.x = THREE.MathUtils.degToRad(a.roll);
-    rig[k].left.rotation.y = THREE.MathUtils.degToRad(a.left);
-    rig[k].right.rotation.y = THREE.MathUtils.degToRad(a.right);
+    for (const side of ['left', 'right']) {
+      const held = sim?.tracker?.heldAngle(k, side);
+      if (held !== undefined) a[side] = held;
+      rig[k][side].rotation.y = THREE.MathUtils.degToRad(a[side]);
+    }
   }
   model.updateMatrixWorld(true);
 }
@@ -403,15 +406,25 @@ function linkSign(a, from, to) {
   return u.dot(v) < -0.5 ? -1 : 1;
 }
 function changeAngle(a, value) {
-  sim?.manual();
   const k = state.target;
-  if (!groups[k].visible) return;
+  if (!groups[k]?.visible || !rig[k][a]) return;
+  if (sim?.tracker?.heldAngle(k, a) !== undefined) {
+    syncControls();
+    return;
+  }
+  sim?.manual();
   const v = THREE.MathUtils.clamp(Number(value) || 0, -180, 180),
     ks = state.linked && ['WT', 'MT'].includes(types[k]) ? labs() : [k];
   for (const n of ks) {
     const nv = n === k ? v : v * linkSign(a, k, n);
-    state.angles[n][a] = nv;
-    if (state.pair && a !== 'roll') state.angles[n].left = state.angles[n].right = nv;
+    for (const axis of state.pair && a !== 'roll' ? ['left', 'right'] : [a]) {
+      if (sim?.tracker?.heldAngle(n, axis) !== undefined) continue;
+      const safe =
+        axis !== 'roll'
+          ? sim?.tracker?.trackArmWing?.(n, axis, state.angles[n][axis], nv, 360)
+          : undefined;
+      state.angles[n][axis] = safe ?? nv;
+    }
   }
   applyAngles();
   syncControls();

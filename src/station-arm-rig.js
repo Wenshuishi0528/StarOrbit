@@ -2,10 +2,10 @@ import { Box3, Group, Line3, MathUtils, Matrix4, Quaternion, Ray, Vector3 } from
 import { VIEW_UNITS_PER_METRE } from './missions.js';
 import { disposeHardware } from './station-arm-hardware.js';
 import { createTrainingCourse } from './station-arm-course.js';
-import { relativeFrame } from './station-arm-kinematics.js';
+import { jointLimitViolation, relativeFrame } from './station-arm-kinematics.js';
 import { bindTianheTerminal, terminalPhases } from './station-arm-terminal.js';
-import { computeBoundsTree } from 'three-mesh-bvh';
-import { armPath } from './station-arm-path.js';
+import { meshBoundsTree } from './mesh-bounds-tree.js';
+import { armPath, ARM_SWEEP_DEGREES } from './station-arm-path.js';
 
 const { clamp, degToRad, radToDeg } = MathUtils;
 const targets = ['rack', 'A', 'B'];
@@ -141,7 +141,7 @@ export function stationObstacles(groups, wingRigs) {
       if (node.userData.stationWorksite || /^ARM_(TH|WT)_HOME_(BASE|PARK)$/.test(node.name))
         site = node;
       if (node.isMesh) {
-        if (!node.geometry.boundsTree) computeBoundsTree.call(node.geometry);
+        meshBoundsTree(node.geometry);
         colliders.add(node);
         if (site) obstacleSites.set(node, site);
       }
@@ -185,20 +185,35 @@ function nearShell(mesh, a, b, radius) {
 
 // Both the capture drum and the flared passive adapter extend well past the
 // wrist centerline. First check their world bounds, then their actual meshes.
-const triangleContact = { intersectsTriangles: (one, two) => one.intersectsTriangle(two) };
-function collisionEnvelope(object, stopAt) {
+const triangleBounds = new Box3(),
+  otherTriangleBounds = new Box3();
+const triangleContact = {
+  intersectsTriangles(one, two) {
+    // A pair of BVH leaves still contains many non-overlapping triangles.
+    // Their boxes are in the same local frame. Keep a round-off margin for
+    // the exact test at edges and coplanar faces.
+    return (
+      triangleBounds
+        .setFromPoints(one.points)
+        .expandByScalar(1e-10)
+        .intersectsBox(otherTriangleBounds.setFromPoints(two.points)) && one.intersectsTriangle(two)
+    );
+  },
+};
+export function collisionEnvelope(object, stopAt) {
   const parts = [],
     bounds = new Box3(),
     partBounds = new Box3(),
     world = new Box3();
   const inverse = new Matrix4(),
-    transform = new Matrix4();
+    transform = new Matrix4(),
+    localBounds = new Box3();
   const contacts = new WeakMap();
   function visit(part) {
     if (part !== object && stopAt?.has(part)) return;
     if (part.isMesh && !part.morphTargetInfluences) {
       if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
-      if (!part.geometry.boundsTree) computeBoundsTree.call(part.geometry);
+      meshBoundsTree(part.geometry);
       parts.push(part);
     }
     for (const child of part.children) visit(child);
@@ -241,11 +256,14 @@ function collisionEnvelope(object, stopAt) {
         ) {
           record ??= { matrix: new Matrix4() };
           record.matrix.copy(transform);
-          record.hit = mesh.geometry.boundsTree.bvhcast(
-            part.geometry.boundsTree,
-            transform,
-            triangleContact
-          );
+          const tree = mesh.geometry.boundsTree;
+          // A hollow shell may fill the world AABB and still be well away
+          // from the tool. Its surface has to enter the part's oriented box
+          // before it can meet any of the triangles inside it.
+          localBounds.copy(part.geometry.boundingBox).expandByScalar(1e-8);
+          record.hit =
+            tree.intersectsBox(localBounds, transform) &&
+            tree.bvhcast(part.geometry.boundsTree, transform, triangleContact);
           previous.set(part, record);
         }
         if (record.hit) return true;
@@ -308,7 +326,7 @@ export function createArmExercise(rig, saved, colliders) {
     if (course) return;
     course = createTrainingCourse(rig, (mesh, frame) => {
       obstacleSites.set(mesh, frame);
-      if (!mesh.geometry.boundsTree) computeBoundsTree.call(mesh.geometry);
+      meshBoundsTree(mesh.geometry);
     });
     cargo = collisionEnvelope(course.payload.object);
   }
@@ -454,7 +472,7 @@ export function createArmExercise(rig, saved, colliders) {
     attach();
     return true;
   }
-  function obstruction(withOthers = true) {
+  function obstruction(withOthers = true, movingObstacles = null) {
     if (servicing && !teaching) course?.sync();
     rig.joints.forEach(({ node }, i) => points[i].setFromMatrixPosition(node.matrixWorld));
     points[7].setFromMatrixPosition(tip.matrixWorld);
@@ -464,10 +482,11 @@ export function createArmExercise(rig, saved, colliders) {
       link.updateWorld();
       armBounds.union(link.world);
     }
-    for (const [one, two] of nonNeighbours) {
-      const hit = contactBetween(one, two);
-      if (hit) return hit;
-    }
+    if (!movingObstacles)
+      for (const [one, two] of nonNeighbours) {
+        const hit = contactBetween(one, two);
+        if (hit) return hit;
+      }
     externalLoad?.updateWorld();
     if (carrying()) cargo.updateWorld();
     if (externalLoad) armBounds.union(externalLoad.world);
@@ -495,7 +514,7 @@ export function createArmExercise(rig, saved, colliders) {
       return set.get(end);
     }
     const hardware = rig.exerciseHardware?.() || furniture();
-    for (const mesh of colliders.concat(hardware)) {
+    for (const mesh of movingObstacles || colliders.concat(hardware)) {
       const site = obstacleSites.get(mesh);
       if (mesh.geometry.boundsTree) {
         obstacleBounds.copy(obstacleBox(mesh));
@@ -527,7 +546,7 @@ export function createArmExercise(rig, saved, colliders) {
     if (transfer || rig.canMove?.() === false) return false;
     const from = angles,
       to = next.map((v, i) => clamp(v, rig.joints[i].min, rig.joints[i].max));
-    const steps = Math.max(1, Math.ceil(maxDelta(from, to) / 1.2));
+    const steps = Math.max(1, Math.ceil(maxDelta(from, to) / ARM_SWEEP_DEGREES));
     blockedMesh = null;
     for (let step = 1; step <= steps; step++) {
       const at = from.map((n, i) => n + ((to[i] - n) * step) / steps);
@@ -591,7 +610,9 @@ export function createArmExercise(rig, saved, colliders) {
     blockedMesh = detour.blocker || null;
     return detour.path || null;
   }
-  function probe(from, to, stepSize = 1.2) {
+  function probe(from, to, stepSize = ARM_SWEEP_DEGREES) {
+    const limit = jointLimitViolation(rig.joints, from) || jointLimitViolation(rig.joints, to);
+    if (limit) return limit.node;
     const steps = Math.max(1, Math.ceil(maxDelta(from, to) / stepSize));
     let collision = null;
     for (let i = 1; i <= steps && !collision; i++) {
@@ -660,8 +681,10 @@ export function createArmExercise(rig, saved, colliders) {
     obstruction,
     furniture,
     applyCoordinatedPose(q) {
+      if (jointLimitViolation(rig.joints, q)) return false;
       angles = q.slice();
       putArmPose(rig, angles);
+      return true;
     },
     setExternalLoad(object) {
       externalLoad = object ? collisionEnvelope(object) : null;

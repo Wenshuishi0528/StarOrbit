@@ -1,6 +1,11 @@
 name: Build portable release
 on:
   workflow_dispatch:
+    inputs:
+      allow_oversize:
+        description: Allow this package to exceed the usual uncompressed size budget
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -27,7 +32,7 @@ jobs:
           mkdir -p output/release
           python3 scripts/create-macos-launcher.py --root . --output output/StarOrbit.app --portable
           zip="output/release/StarOrbit-$GITHUB_REF_NAME-portable.zip"
-          python3 scripts/package-portable.py "$zip" --macos-launcher output/StarOrbit.app
+          python3 scripts/package-portable.py "$zip" --macos-launcher output/StarOrbit.app ${{ inputs.allow_oversize && '--allow-oversize' || '' }}
           python3 scripts/check-docs.py --package "$zip"
           cd output/release
           shasum -a 256 *.zip > "SHA256SUMS-$GITHUB_REF_NAME.txt"

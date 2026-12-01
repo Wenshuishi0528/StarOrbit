@@ -13,9 +13,14 @@ import { VIEW_UNITS_PER_METRE } from './missions.js';
 import { servoStep } from './station-arm-servo.js';
 import { armCaptureWindow } from './station-arm-capture.js';
 import { deploymentPoses } from './station-arm-rig.js';
+import { createArmWingDrive, wingDelta } from './station-arm-solar.js';
+import { createArmWorkWings } from './station-arm-work-wings.js';
+import { createArmSolarControl } from './station-arm-solar-control.js';
+import { inZenithWorkspace, planZenith } from './station-arm-zenith.js';
+import { SOLAR_WING_DEGREES_PER_SECOND } from './orbit.js';
 
 const family = (type) => (type === 'TH' ? 'large' : 'small');
-const siteLayout = 2;
+const siteLayout = 3;
 const otherEnd = (end) => (end === 'shoulder' ? 'wrist' : 'shoulder');
 const copy = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const regularPose = (q) => Array.isArray(q) && q.length === 7 && q.every(Number.isFinite);
@@ -69,17 +74,105 @@ function homeFrame(rig, end, kin) {
   return frame;
 }
 
-export function createStationArmOperations({ groups, rigs, exercise, saved }) {
+// Keep independent v1.85–1.87 work where its saved frames still move together.
+// Wentian's two home berths moved with its arm, relative to other fixtures.
+function armsUsingOldFixtures(saved, rigs, arms) {
+  const affected = new Set();
+  const links = [];
+  function usesOldFixture(value, smallArm) {
+    if (typeof value === 'string')
+      return (
+        /:(TH_BARREL|WT_FORE|MT_FORE)$/.test(value) ||
+        (smallArm &&
+          value.includes(':') &&
+          !['home-base', 'home-park', 'camera'].some((site) => value === smallArm + ':' + site))
+      );
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value) && typeof value[0] === 'number') return false;
+    return Object.values(value).some((entry) => usesOldFixture(entry, smallArm));
+  }
+  function register(record, participants, movedFrame = false) {
+    const ids = participants.filter(Boolean);
+    const smallArm = ids.find((id) => rigs.get(id)?.type === 'WT');
+    if (movedFrame || usesOldFixture(record, smallArm)) for (const id of ids) affected.add(id);
+    if (ids.length > 1) links.push(ids);
+  }
+  for (const [id, arm] of Object.entries(saved.arms || {}))
+    register(
+      arm,
+      [id, arm.carrierHome?.owner],
+      rigs.get(id)?.type === 'WT' && !!arms.get(id)?.task.transfer
+    );
+  for (const [id, coupler] of Object.entries(saved.couplers || {}))
+    register(
+      coupler,
+      [id, coupler.partner, coupler.delivered],
+      !!(coupler.partner || coupler.last)
+    );
+  if (saved.job) {
+    const steps = saved.job.steps || [];
+    // The teaching camera's three mounting frames stayed on the hull.
+    const oldCameraJob = steps.some(
+      (step) =>
+        rigs.get(step.arm)?.type === 'WT' &&
+        (step.kind === 'capture-camera' ||
+          step.kind === 'stow-camera' ||
+          (step.kind === 'capture-align' && !step.physicalSite))
+    );
+    register(
+      saved.job,
+      [saved.job.owner, ...steps.flatMap((step) => [step.arm, step.owner, step.peer])],
+      oldCameraJob
+    );
+  }
+  // Both ends of a shared load or an interrupted joint operation must recover together.
+  let size;
+  do {
+    size = affected.size;
+    for (const ids of links)
+      if (ids.some((id) => affected.has(id))) for (const id of ids) affected.add(id);
+  } while (size !== affected.size);
+  return affected;
+}
+
+export function createStationArmOperations({
+  groups,
+  rigs,
+  exercise,
+  saved,
+  wingDrive,
+  wingTracking = () => false,
+}) {
   const arms = new Map(),
     sites = new Map(),
     couplers = new Map(),
     removedArms = new Set();
+  const handoverPlans = new WeakMap();
   let job = null,
     restored = false,
     driving = false,
     lastReason = null,
     lastBlocker = null;
   const find = (id) => sites.get(id);
+  const parentCore = (id) => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : 'TH');
+  const armCore = (a) => (a.rig.type === 'TH' ? a.id : parentCore(a.id));
+  const motors = createArmWingDrive(groups, wingDrive);
+  const solarControl = createArmSolarControl(
+    motors,
+    arms,
+    armCore,
+    (core, side) =>
+      (side === 'left' ? arms.get(core)?.wingAssist?.current : undefined) ??
+      workWings.angle(core, side)
+  );
+  const solarWing = {
+    ...motors,
+    set: (id, degrees, side) => solarControl.set(job, id, degrees, side),
+  };
+  const workWings = createArmWorkWings(solarWing, arms);
+  function releaseIdleMotors() {
+    if (!job || job.paused) solarControl.release();
+  }
   const effector = (a) =>
     a.supportEnd === 'shoulder'
       ? { workingEnd: 'wrist', tip: a.rig.tip, wrist: a.rig.wrist }
@@ -175,6 +268,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     rig.extraObstruction = () => armsObstruct(a);
     rig.recordManualMove = (from, to) => {
       if (job || angleDistance(from, to) < 1e-7) return;
+      solarControl.manual(armCore(a));
       const c = coupleFor(a.id);
       if (c?.stage === 'both') {
         const large = arms.get(c.owner),
@@ -257,14 +351,35 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     if (restored) return;
     restored = true;
     if (saved?.version !== 1) return;
-    if (saved.layout !== siteLayout) {
-      // v1.84 routes and recorded angles refer to different mating faces,
-      // including the previous coupler rack. Never replay them on the new hull.
-      let relocated = !!saved.job || Object.keys(saved.couplers || {}).length > 0;
-      for (const [id, s] of Object.entries(saved.arms || {})) {
+    if (saved.layout === siteLayout) {
+      workWings.load(saved.workWings);
+      for (const [id, record] of Object.entries(saved.arms || {})) {
+        const wing = record.wingAssist;
+        if (!wing || wing.side !== 'left' || !solarWing.available(id)) continue;
+        if (
+          ![wing.original, wing.current, wing.target].every(
+            (v) => Number.isFinite(v) && Math.abs(v) <= 180
+          )
+        )
+          continue;
         const a = addArm(id);
         if (!a) continue;
-        if (held(a) && s.base === a.home && s.supportEnd === 'shoulder') {
+        a.wingAssist = copy(wing);
+        solarWing.set(id, wing.current);
+      }
+      solarControl.restore(saved.wingPose);
+    }
+    const affected = saved.layout === 2 ? armsUsingOldFixtures(saved, rigs, arms) : null;
+    if (saved.layout !== siteLayout) {
+      // Earlier layouts also moved the native berths and the coupler rack.
+      let relocated = affected
+        ? affected.size > 0
+        : !!saved.job || Object.keys(saved.couplers || {}).length > 0;
+      for (const [id, s] of Object.entries(saved.arms || {})) {
+        if (affected && !affected.has(id)) continue;
+        const a = addArm(id);
+        if (!a) continue;
+        if (held(a) && !a.task.transfer && s.base === a.home && s.supportEnd === 'shoulder') {
           a.task.setServicing(true);
           const safe = !a.task.obstruction();
           a.task.setServicing(false);
@@ -279,10 +394,11 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
         atNativeSupport(a);
       }
       if (relocated) lastReason = 'layout-updated';
-      return;
+      if (!affected) return;
     }
     let invalidSupport = false;
     for (const [id, s] of Object.entries(saved.arms || {})) {
+      if (affected?.has(id)) continue;
       const a = addArm(id);
       if (!a) continue;
       if (!find(s.base) || !['shoulder', 'wrist'].includes(s.supportEnd)) {
@@ -320,6 +436,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       a.rig.mobile.updateWorldMatrix(true, true);
     }
     for (const [id, s] of Object.entries(saved.couplers || {})) {
+      if (affected?.has(id)) continue;
       const c = couplers.get(id);
       if (!c || !['large', 'both'].includes(s.stage)) continue;
       addArm(id);
@@ -337,6 +454,20 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       const anchor = find(a.base),
         pair = coupleFor(a.id),
         memo = a.carrierHome;
+      if (affected && !affected.has(a.id) && !a.berthLocked) {
+        // The stow seats on Wentian and Tianhe’s external gyro housings changed.
+        // Retain free poses only where the arm and any payload still clear them.
+        a.task.setServicing(held(a));
+        const obstruction = a.task.obstruction();
+        a.task.setServicing(false);
+        if (obstruction) {
+          if (pair && pair.stage !== 'rack') abandonCoupling(pair);
+          if (held(a)) a.task.recoverPayload();
+          atNativeSupport(a);
+          affected.add(a.id);
+          lastReason = 'layout-updated';
+        }
+      }
       if (
         (anchor?.kind === 'coupler' && !(pair?.stage === 'both' && pair.partner === a.id)) ||
         (memo && (!couplers.has(memo.owner) || !find(memo.remote) || !find(memo.prior?.base)))
@@ -351,13 +482,24 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     }
     if (
       saved.job?.steps?.length &&
+      !affected?.has(saved.job.owner) &&
       arms.has(saved.job.owner) &&
       saved.job.steps.every(
         (s) =>
           (!s.arm || arms.has(s.arm)) && (!s.site || find(s.site)) && (!s.peer || arms.has(s.peer))
       )
-    )
+    ) {
       job = copy(saved.job);
+      // Older grab programs stored their destination in the final latch step.
+      const last = job.steps.at(-1);
+      if (
+        job.verb === 'grapple' &&
+        !job.destination &&
+        last.action === 'contact' &&
+        last.arm === job.owner
+      )
+        job.destination = last.site;
+    }
   }
   function atNativeSupport(a) {
     a.base = a.home;
@@ -401,6 +543,8 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     }
     for (const [id, a] of [...arms])
       if (rigs.get(id) !== a.rig || groups[id] !== a.rig.group) {
+        if (a.wingAssist) solarWing.set(id, null);
+        if (workWings.has(id)) workWings.release(id);
         removed.add(id);
         removedArms.add(id);
         if (job?.steps.some((s) => s.arm === id || s.peer === id) || job?.owner === id) {
@@ -504,29 +648,54 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       for (const id of Object.keys(saved?.arms || {})) if (rigs.has(id)) addArm(id);
       restore();
     }
+    if (job?.queuedSite && !find(job.queuedSite)) job.queuedSite = null;
+    restoreIdleWings();
+    releaseIdleMotors();
   }
-  function walkingBerths(a, target) {
-    const hints = target?.object.userData.walkFromHome;
-    if (!Array.isArray(hints) || !hints.length) return [];
-    const route = [a.home];
-    for (const hint of hints) {
-      const berth =
-        hint === 'home-park'
-          ? find(a.park)
-          : find(a.id + ':' + hint) || find(target.moduleId + ':' + hint);
-      if (
-        !berth ||
-        route.includes(berth.id) ||
-        berth.id === target.id ||
-        berth.family !== target.family
-      )
-        return [];
-      route.push(berth.id);
+  function walkingBerths(a, target, base = a.base, end = a.supportEnd, alternative = false) {
+    const data = target?.object.userData;
+    if (!data?.walkFromHome?.length) return [];
+    const core = armCore(a);
+    function resolve(hint) {
+      return (
+        find(a.id + ':' + hint) ||
+        find(target.moduleId + ':' + hint) ||
+        [...sites.values()].find(
+          (s) =>
+            s.object.userData.siteId === hint &&
+            s.family === target.family &&
+            parentCore(s.moduleId) === core
+        )
+      );
     }
-    const at = route.indexOf(a.base);
-    // A different end on the same physical berth is a different IK problem.
-    if (at < 0 || a.supportEnd !== (at % 2 ? 'wrist' : 'shoulder')) return [];
-    return route.slice(at + 1);
+    const others = Object.values(data.walkAlternatives || {});
+    const routes = alternative ? [...others, data.walkFromHome] : [data.walkFromHome, ...others];
+    for (const hints of routes) {
+      const route = [a.home];
+      let valid = true;
+      for (const hint of hints) {
+        const berth = resolve(hint);
+        if (
+          !berth ||
+          berth.id === target.id ||
+          berth.family !== target.family ||
+          route.some((key, i) => key === berth.id && i % 2 === route.length % 2)
+        ) {
+          valid = false;
+          break;
+        }
+        route.push(berth.id);
+      }
+      if (!valid) continue;
+      // The fixed end matters even on a berth visited earlier in the same walk.
+      const at = route.findIndex(
+        (key, i) => key === base && end === (i % 2 ? 'wrist' : 'shoulder')
+      );
+      if (at < 0) continue;
+      const remaining = route.slice(at + 1);
+      if (remaining.every((key) => !occupiedByOther(a, find(key)))) return remaining;
+    }
+    return [];
   }
   function occupiedByOther(a, site) {
     // A stowed arm holds both of its home berths, even before its own
@@ -540,7 +709,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
           (other.berthLocked && other.park === site.id))
     );
   }
-  function inspect(id, targetId, { walk = true } = {}) {
+  function inspect(id, targetId, { walk = true, alternative = false } = {}) {
     const a = addArm(id),
       site = find(targetId);
     if (!a) return fail('no-arm');
@@ -548,19 +717,52 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     if (site.family !== family(a.rig.type)) return fail('wrong-interface');
     if (site.id === a.base) return fail('current-base');
     if (occupiedByOther(a, site)) return fail('occupied');
-    const c = coupleFor(id),
-      combinedPartner = c?.stage === 'both' && c.partner === id;
-    const walkVia = walk && !c?.partner ? walkingBerths(a, site) : [];
+    const c = coupleFor(id);
+    const attached = c?.stage === 'both' && c.partner === id;
+    const changeSupport = !!(walk && a.contact && a.contact !== targetId);
+    const deposit = changeSupport && attached;
+    const combined = attached && !deposit;
+    const handover = changeSupport && !attached;
+    const base = changeSupport ? a.contact : a.base;
+    const end = changeSupport ? otherEnd(a.supportEnd) : a.supportEnd;
+    const walkVia = walk && !combined ? walkingBerths(a, site, base, end, alternative) : [];
+    const span = combined ? 16.7 : a.rig.type === 'TH' ? 10.75 : 5.85;
+    const within = (source, dest, metres) =>
+      position(world(find(source).object)).distanceTo(position(world(dest.object))) <=
+      metres * VIEW_UNITS_PER_METRE;
     for (const berth of walkVia) if (occupiedByOther(a, find(berth))) return fail('occupied');
-    const anchor = find(walkVia.at(-1) || (combinedPartner ? arms.get(c.owner).base : a.base));
-    const reach = combinedPartner ? 16.7 : a.rig.type === 'TH' ? 10.75 : 5.85;
+    const anchor = walkVia.at(-1) || (combined ? arms.get(c.owner).base : base);
+    if (within(anchor, site, span)) return { ...okay(), walkVia, handover, deposit };
+    if (!walk || combined) return fail('out-of-reach');
+    // The 14-joint transport route is attached to the receiving fixture.
+    // Check the actual assembled positions before proposing a carrier.
+    const gateway = [...sites.values()].find(
+      (s) => s.moduleId === site.moduleId && s.object.userData.coordinatedPath
+    );
+    if (a.rig.type === 'WT' && gateway && within(gateway.id, site, span)) {
+      if (a.carrierHome?.remote === gateway.id)
+        return { ...okay(), walkVia: [], returnVia: gateway.id };
+      if (occupiedByOther(a, gateway)) return fail('occupied');
+      let unavailable = false;
+      for (const carrier of couplers.values()) {
+        const large = addArm(carrier.owner);
+        if (!large || !within(large.home, find(a.home), 16.6) || !within(large.home, gateway, 16.7))
+          continue;
+        if (held(large) || carrier.stage !== 'rack' || large.contact) {
+          unavailable = true;
+          continue;
+        }
+        return { ...okay(), walkVia: [], ferry: { owner: large.id, site: gateway.id } };
+      }
+      if (unavailable) return fail('carrier-occupied');
+    }
+    const native = walkingBerths(a, site, a.home, 'shoulder');
     if (
-      anchor &&
-      position(world(anchor.object)).distanceTo(position(world(site.object))) >
-        reach * VIEW_UNITS_PER_METRE
+      (a.history.length || a.carrierHome || changeSupport) &&
+      within(native.at(-1) || a.home, site, span)
     )
-      return fail('out-of-reach');
-    return { ...okay(), walkVia };
+      return { ...okay(), walkVia: native, returnVia: a.home };
+    return fail('out-of-reach');
   }
   function metrics(id, targetId) {
     const a = addArm(id),
@@ -582,6 +784,12 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
         : effector(small).tip;
     return frameError(world(tip), world(c.small));
   }
+  function zenithSite(a) {
+    return a.rig.type === 'TH' ? find(a.id + ':TH_BARREL') : null;
+  }
+  function zenithReady(a, site) {
+    return !!site && a.base === site.id && !a.contact && inZenithWorkspace(a, world(site.object));
+  }
   function state(id) {
     const a = addArm(id);
     if (!a)
@@ -600,6 +808,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     const c = coupleFor(id),
       combined = c?.stage === 'both',
       linked = combined || (c?.stage === 'large' && c.owner === id);
+    const zenith = zenithSite(a);
     const isHome =
       a.base === a.home &&
       a.berthLocked &&
@@ -612,13 +821,36 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       atHome: !!isHome,
       berthLocked: a.berthLocked,
       combined,
+      zenithSite: zenith?.id || null,
+      zenithReason: held(a)
+        ? 'payload-held'
+        : linked
+          ? 'separate-first'
+          : zenith && occupiedByOther(a, zenith)
+            ? 'occupied'
+            : null,
+      zenithReady: !linked && !held(a) && zenithReady(a, zenith),
+      zenithRunning: job?.owner === id && job.verb === 'zenith' && !job.parkRequest,
       partner: combined ? (id === c.owner ? c.partner : c.owner) : null,
-      phase: job?.phase || 'idle',
+      wingAssist: copy(a.wingAssist) || null,
+      wingDegrees:
+        solarControl.remaining(job) ??
+        (job?.motion?.kind === 'work-wings'
+          ? workWings.remaining(job.steps[job.i].core, job.steps[job.i].restore)
+          : null),
+      phase: solarControl.waiting
+        ? 'waiting-wing-clearance'
+        : solarControl.remaining(job) !== null
+          ? 'clearing-work-wings'
+          : job?.phase || 'idle',
       transferPhase:
         job?.phase === 'securing-camera' ? arms.get(job.steps[job.i]?.arm)?.task.transferPhase : '',
       busy: !!job,
       paused: !!job?.paused,
       workingEnd: otherEnd(a.supportEnd),
+      autoTarget:
+        job?.owner === id && job.verb === 'grapple' && !job.parkRequest ? job.destination : null,
+      queuedTarget: job?.owner === id ? job.queuedSite : null,
       reason: lastReason,
       blocker: lastBlocker,
       canRelease: !!a.contact && !job,
@@ -945,6 +1177,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     const reached = large ? [...large.task.angles, ...a.task.angles] : a.task.angles;
     who.moved = angleDistance(start, reached) > 1e-6;
     if (large && who.moved) {
+      solarControl.manual(armCore(large));
       refreshCaptureGuard(a);
       a.pairTrail ||= { site: null, trail: [[...c.last.large, ...c.last.small]] };
       recordMotion(a.pairTrail.trail, start, reached);
@@ -1060,10 +1293,109 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     a.rig.mobile.updateWorldMatrix(true, true);
     follow(a);
   }
+  function previewSupport(a, candidate, inspectRoute) {
+    const original = {
+      base: a.base,
+      supportEnd: a.supportEnd,
+      contact: a.contact,
+      departure: a.departure,
+    };
+    try {
+      Object.assign(a, candidate);
+      place(a, a.task.angles);
+      a.rig.mobile.updateWorldMatrix(true, true);
+      return inspectRoute();
+    } finally {
+      Object.assign(a, original);
+      place(a, a.task.angles);
+      a.rig.mobile.updateWorldMatrix(true, true);
+    }
+  }
+  function zenithDeparture(a, site) {
+    const handover = a.base !== site.id;
+    const fixed = handover ? otherEnd(a.supportEnd) : a.supportEnd;
+    if (
+      a.grips[fixed] < 0.999 ||
+      (handover && (a.contact !== site.id || !metrics(a.id, site.id)?.aligned))
+    )
+      return fail('not-aligned');
+    const departure = handover ? a.base : a.contact || a.departure;
+    const face = find(departure);
+    const planned = previewSupport(
+      a,
+      { base: site.id, supportEnd: fixed, contact: null, departure },
+      () => planZenith(a, world(site.object), face ? world(face.object) : null)
+    );
+    if (!planned.path) return fail('zenith-path-blocked', planned.blocker);
+    const id = a.id,
+      steps = [];
+    if (handover) steps.push(grip(id, a.supportEnd, 0), event('step', { arm: id }));
+    else if (a.contact) steps.push(grip(id, otherEnd(fixed), 0), event('release', { arm: id }));
+    steps.push(
+      ...planned.path.map((q) => ({ ...joints(id, q), zenith: true })),
+      event('deployed', { arm: id, trail: [[...a.task.angles], ...planned.path] }),
+      event('zenith-ready', { arm: id, site: site.id })
+    );
+    return { ...okay(), steps };
+  }
   function execute(step) {
     const a = arms.get(step.arm),
       c = couplers.get(step.owner);
     switch (step.action) {
+      case 'enter-zenith': {
+        const site = find(step.site);
+        if (!site) return fail('support-removed');
+        const route = zenithDeparture(a, site);
+        if (
+          route.reason === 'zenith-path-blocked' &&
+          !step.triedWings &&
+          !a.wingAssist &&
+          ['left', 'right'].some((side) => Math.abs(solarWing.read(a.id, side)) > 0.05)
+        ) {
+          // Keep the original supports while testing both panel positions. Turn
+          // the wings only if their sweep and the subsequent arm route both clear.
+          const opens = solarWing.preview(a.id, 0, () =>
+            solarWing.preview(a.id, 0, () => zenithDeparture(a, site).ok, 'right')
+          );
+          if (opens && workWings.claim(a.id, wingTracking()) && !workWings.ready(a.id)) {
+            job.steps.splice(
+              job.i + 1,
+              0,
+              { kind: 'work-wings', arm: a.id, core: a.id },
+              { ...step, triedWings: true }
+            );
+            break;
+          }
+        }
+        if (
+          route.reason === 'zenith-path-blocked' &&
+          !step.triedBeta &&
+          solarWing.available(a.id)
+        ) {
+          const here = solarWing.read(a.id);
+          const positions = [75, -75].sort(
+            (l, r) => Math.abs(wingDelta(here, l)) - Math.abs(wingDelta(here, r))
+          );
+          for (const angle of positions) {
+            if (Math.abs(wingDelta(here, angle)) < 0.05 || solarWing.sweep(a.id, here, angle, arms))
+              continue;
+            if (!solarWing.preview(a.id, angle, () => zenithDeparture(a, site).ok)) continue;
+            job.steps.splice(
+              job.i + 1,
+              0,
+              { kind: 'solar-wing', arm: a.id, angle },
+              { ...step, triedWings: true, triedBeta: true }
+            );
+            return okay();
+          }
+        }
+        if (!route.ok) return route;
+        job.steps.splice(job.i + 1, 0, ...route.steps);
+        break;
+      }
+      case 'zenith-ready':
+        if (!zenithReady(a, find(step.site))) return fail('zenith-path-blocked');
+        break;
       case 'contact':
         if (!metrics(step.arm, step.site)?.aligned) return fail('not-aligned');
         if (job.pairCapture?.arm === a.id && job.pairCapture.site === step.site) {
@@ -1117,11 +1449,36 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       case 'unlocked':
         a.berthLocked = false;
         break;
+      case 'request-site': {
+        if (a.base === step.site || a.contact === step.site) break;
+        const result = grappleSteps(a, step.site, step.retry !== false, step.alternative);
+        if (!result.ok) return result;
+        job.steps.splice(job.i + 1, 0, ...result.steps);
+        break;
+      }
+      case 'deposit-small': {
+        const large = arms.get(step.owner),
+          equipment = couplers.get(step.owner);
+        if (!large || equipment?.partner !== a.id || a.contact !== step.site)
+          return fail('not-aligned');
+        job.steps.splice(job.i + 1, 0, ...separationSteps(large, equipment, false));
+        break;
+      }
+      case 'retraced':
+        a.supportTrail = [];
+        a.approach = null;
+        break;
       case 'finish-home':
         job.steps.splice(job.i + 1, 0, ...parkingSteps(a));
         break;
       case 'park-arm': {
-        if (state(a.id).atHome && !held(a)) break;
+        if (state(a.id).atHome && !held(a)) {
+          if (a.contact === a.park) {
+            a.contact = null;
+            a.departure = a.park;
+          }
+          break;
+        }
         const c = coupleFor(a.id),
           large =
             c?.stage === 'both' || (c?.stage === 'large' && c.owner === a.id)
@@ -1294,13 +1651,128 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     }
     return okay();
   }
+  function planReach(a, s, target) {
+    const source = find(a.base);
+    const preview = handoverPlans.get(s);
+    if (preview) {
+      handoverPlans.delete(s);
+      const { start, path } = preview;
+      const goal = a.kin.localGoal(world(target.object), world(source.object), a.supportEnd);
+      // The opposite gripper is now open. Recheck the actual scene before using
+      // the joint solution computed with both ends still attached.
+      if (
+        preview.base === a.base &&
+        angleDistance(a.task.angles, start) < 1e-6 &&
+        frameError(a.kin.forward(path.at(-1)), goal).aligned &&
+        path.every((q, i) => !a.task.probe(i ? path[i - 1] : start, q))
+      )
+        return { path };
+    }
+    const from =
+        source.kind === 'home' || source.kind === 'park'
+          ? source.kind === 'home'
+            ? 'home-base'
+            : 'home-park'
+          : source.object.userData.siteId || a.base.split(':').at(-1),
+      data = target.object.userData;
+    const departure = find(a.departure);
+    const hint =
+      s.preferred ||
+      data.preferredAngles?.[from] ||
+      (s.site === couplers.get(a.id)?.rackId ? a.rig.poses.couplerRack : null);
+    let via = data.approachRoutes?.[from];
+    if (s.site === a.park && !via && departure)
+      via = departure.object.userData.approachRoutes?.['home-base']?.slice().reverse();
+    let planned = reachFrame(a, world(target.object), world(source.object), {
+      preferred: hint,
+      via,
+      exact: s.exact,
+      explore: s.explore,
+      departure: departure ? world(departure.object) : null,
+    });
+    // A previously visited berth can face an obstacle on the route to
+    // the next module. Retrace its confirmed approach before replanning,
+    // keeping the same physical end fixed throughout.
+    if (!planned.path && departure && a.approach?.site === departure.id && a.supportTrail.length) {
+      const retreat = [],
+        previous = a.approach.trail.slice().reverse();
+      let from = a.task.angles;
+      for (const q of previous) {
+        if (angleDistance(from, q) < 0.005) continue;
+        if (a.task.probe(from, q)) break;
+        retreat.push(q);
+        from = q;
+      }
+      if (retreat.length) {
+        const retry = reachFrame(a, world(target.object), world(source.object), {
+          preferred: hint,
+          via,
+          exact: s.exact,
+          initial: from,
+        });
+        if (retry.path) planned = { path: [...retreat, ...retry.path] };
+      }
+    }
+    return planned;
+  }
+  function clearWingForReach(a, step, target) {
+    if (
+      target.object.userData.siteId !== 'TH_BARREL' ||
+      a.base !== a.home ||
+      a.supportEnd !== 'wrist' ||
+      !solarWing.available(a.id)
+    )
+      return false;
+    const here = solarWing.read(a.id);
+    const exact = target.object.userData.preferredAngles?.['home-base'];
+    if (!regularPose(exact)) return false;
+    const check = () => planReach(a, { ...step, exact, explore: false }, target).path;
+    const sides = [90, -90].sort(
+      (l, r) => Math.abs(wingDelta(here, l)) - Math.abs(wingDelta(here, r))
+    );
+    let retryFromHome = null;
+    for (const angle of sides) {
+      if (Math.abs(wingDelta(here, angle)) < 0.05) continue;
+      // Replan in the same geometry and supported pose. A changed wing angle
+      // must actually clear a complete approach before its drive is claimed.
+      const opens = solarWing.preview(a.id, angle, check);
+      if (!opens) continue;
+      const move = { kind: 'solar-wing', arm: a.id, angle };
+      if (!solarWing.sweep(a.id, here, angle, arms)) {
+        job.steps.splice(job.i, 0, move);
+        return true;
+      }
+      retryFromHome ??= move;
+    }
+    if (!retryFromHome) return false;
+    // The deployed arm is in the panel's swept volume. Return along its
+    // recorded trail, rotate at its two native berths, then approach again.
+    job.steps.splice(
+      job.i,
+      job.steps.length,
+      event('park-arm', { arm: a.id }),
+      retryFromHome,
+      event('request-site', { arm: a.id, site: target.id, retry: false })
+    );
+    return true;
+  }
   function runEventQueue() {
     while (job && !job.motion) {
       const s = job.steps[job.i];
       if (!s) {
+        // A berth approach may replace its remaining steps with a different
+        // walking route. The requested work area still follows its final latch.
+        if (job.verb === 'zenith' && !job.zenithPrepared && !job.parkRequest) {
+          job.zenithPrepared = true;
+          job.steps.push(event('enter-zenith', { arm: job.owner, site: job.destination }));
+          continue;
+        }
         const requested = job.parkRequest;
+        const { owner, queuedSite, completionReason } = job;
         job = null;
-        return requested ? startParking(requested) : okay();
+        if (completionReason) lastReason = completionReason;
+        if (requested) return startParking(requested);
+        return queuedSite ? continueToSite(owner, queuedSite) : okay();
       }
       if (s.kind === 'event') {
         const result = execute(s);
@@ -1326,11 +1798,58 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
             job = null;
             return startParking(ids);
           }
+          // This contact was measured and the new gripper has completed its
+          // stroke. Both ends are secure while we replace the remaining walk.
+          if (s.action === 'contact' && s.arm === job.owner && job.queuedSite) {
+            const { owner, queuedSite } = job;
+            job = null;
+            return continueToSite(owner, queuedSite);
+          }
         }
         continue;
       }
       const a = arms.get(s.arm);
       if (!a) return fail('no-arm');
+      if (s.kind === 'work-wings') {
+        const busyArm =
+          s.restore &&
+          [...arms.values()].some((arm) => armCore(arm) === s.core && !state(arm.id).atHome);
+        if (s.restore && !busyArm && wingTracking()) {
+          workWings.release(s.core);
+          job.i++;
+          continue;
+        }
+        if (!workWings.has(s.core) || busyArm || (!s.restore && workWings.ready(s.core))) {
+          job.i++;
+          continue;
+        }
+        job.phase = s.restore ? 'restoring-work-wings' : 'clearing-work-wings';
+        job.motion = { kind: 'work-wings' };
+        break;
+      }
+      if (s.kind === 'solar-wing') {
+        if (s.restore && a.wingAssist && wingTracking()) {
+          a.wingAssist = null;
+          solarWing.set(a.id, null);
+          job.i++;
+          continue;
+        }
+        if (s.restore && !a.wingAssist) {
+          job.i++;
+          continue;
+        }
+        if (!solarWing.available(a.id)) return fail('support-removed');
+        const current = solarWing.read(a.id),
+          target = s.restore ? a.wingAssist.original : s.angle;
+        const hit = solarWing.sweep(a.id, current, target, arms);
+        if (hit) return fail('solar-wing-obstructed', hit);
+        a.wingAssist ??= { side: 'left', original: current, current, target };
+        a.wingAssist.target = target;
+        solarWing.set(a.id, current);
+        job.phase = s.restore ? 'restoring-solar-wing' : 'clearing-solar-wing';
+        job.motion = { kind: 'solar-wing', to: target };
+        break;
+      }
       if (s.kind === 'capture-align') {
         if (s.physicalSite && !find(s.targetId)) return fail('no-site');
         const paired = s.owner && arms.get(s.owner);
@@ -1434,9 +1953,11 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
         let planned;
         if (s.kind === 'pair-joints') {
           const blocker = pairedSweep(large, a, start, s.q);
+          // Across two arms, a fraction of a degree can already move the
+          // free end outside the 2 mm capture window. Replay the final trim.
           planned = blocker
             ? { reason: 'obstructed', blocker }
-            : { path: angleDistance(start, s.q) > 0.01 ? [s.q] : [] };
+            : { path: angleDistance(start, s.q) > 1e-6 ? [s.q] : [] };
         } else {
           const kin = combinedKinematics(large, a, c, world(find(large.base).object));
           planned = pairRoute(
@@ -1474,57 +1995,27 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       if (s.kind === 'reach') {
         const target = find(s.site);
         if (!target) return fail('no-site');
-        const source = find(a.base);
-        const from =
-            source.kind === 'home' || source.kind === 'park'
-              ? source.kind === 'home'
-                ? 'home-base'
-                : 'home-park'
-              : source.object.userData.siteId || a.base.split(':').at(-1),
-          data = target.object.userData;
-        const departure = find(a.departure);
-        const hint =
-          s.preferred ||
-          data.preferredAngles?.[from] ||
-          (s.site === couplers.get(a.id)?.rackId ? a.rig.poses.couplerRack : null);
-        let via = data.approachRoutes?.[from];
-        if (s.site === a.park && !via && departure)
-          via = departure.object.userData.approachRoutes?.['home-base']?.slice().reverse();
-        planned = reachFrame(a, world(target.object), world(source.object), {
-          preferred: hint,
-          via,
-          exact: s.exact,
-          departure: departure ? world(departure.object) : null,
-        });
-        // A previously visited berth can face an obstacle on the route to
-        // the next module. Retrace its confirmed approach before replanning,
-        // keeping the same physical end fixed throughout.
+        planned = planReach(a, s, target);
+        if (!planned.path && clearWingForReach(a, s, target)) continue;
+        const itinerary = s.retryTarget && find(s.retryTarget)?.object.userData;
+        const primary = itinerary?.walkFromHome || [];
+        // A failed direct reach from an unrelated berth leaves the primary
+        // transfer available. Switch routes only when that transfer failed.
+        const alternative =
+          !!itinerary?.walkAlternatives &&
+          ((a.base === a.home && primary.includes(target.object.userData.siteId)) ||
+            primary.includes(find(a.base)?.object.userData.siteId));
         if (
           !planned.path &&
-          departure &&
-          a.approach?.site === departure.id &&
-          a.supportTrail.length
+          s.retryTarget &&
+          (a.history.length || a.supportTrail.length || a.carrierHome || alternative)
         ) {
-          const retreat = [],
-            previous = a.approach.trail.slice().reverse();
-          let from = a.task.angles;
-          for (const q of previous) {
-            if (angleDistance(from, q) < 0.005) continue;
-            if (a.task.probe(from, q)) break;
-            retreat.push(q);
-            from = q;
-          }
-          if (retreat.length) {
-            const retry = reachFrame(a, world(target.object), world(source.object), {
-              preferred: hint,
-              via,
-              exact: s.exact,
-              initial: from,
-            });
-            if (retry.path) planned = { path: [...retreat, ...retry.path] };
-          }
+          // A different supported end can approach the same physical port from
+          // the other side. Retrace the measured route to its known origin once.
+          job.steps.splice(job.i, job.steps.length, ...retrySteps(a, s.retryTarget, alternative));
+          continue;
         }
-        if (planned.path && job.verb === 'grapple')
+        if (planned.path && (job.verb === 'grapple' || job.verb === 'zenith'))
           a.approach = {
             site: s.site,
             trail: [[...a.task.angles], ...planned.path.map((q) => q.slice())],
@@ -1542,8 +2033,9 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
         job.i++;
         continue;
       }
-      job.phase =
-        job.verb === 'park' || job.verb === 'park-all'
+      job.phase = s.zenith
+        ? 'raising-to-zenith'
+        : job.verb === 'park' || job.verb === 'park-all'
           ? 'returning'
           : job.verb === 'combine' || job.verb === 'assemble'
             ? 'rendezvous'
@@ -1572,17 +2064,19 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     }
     for (const a of arms.values()) a.task.setServicing(false);
     job = null;
+    solarControl.release();
     lastReason = result.reason;
     lastBlocker = result.blocker || null;
     return result;
   }
-  function begin(id, verb, steps) {
+  function begin(id, verb, steps, destination) {
     const previous = job?.steps[job.i];
     if (previous?.arm) arms.get(previous.arm)?.task.setServicing(false);
     lastReason = lastBlocker = null;
     job = {
       owner: id,
       verb,
+      ...(destination && { destination }),
       phase: 'approaching',
       steps,
       i: 0,
@@ -1590,10 +2084,12 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       paused: false,
       trace: [],
     };
+    if (!solarControl.prepare(job, 0).ready) return okay();
     const result = runEventQueue();
+    releaseIdleMotors();
     return result.ok ? result : rejected(result);
   }
-  function parkingSteps(a) {
+  function parkingSteps(a, remoteOnly = false) {
     const id = a.id,
       q = [];
     let end = a.supportEnd;
@@ -1619,7 +2115,10 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       );
       end = old.end;
     }
-    if (a.carrierHome) return [...q, ...recallSteps(a, end)];
+    if (a.carrierHome)
+      return remoteOnly
+        ? [...q, joints(id, a.carrierHome.remoteSmall), event('retraced', { arm: id })]
+        : [...q, ...recallSteps(a, end)];
     q.push(
       reach(id, a.park, { exact: zeroAngles() }),
       event('aligned', { arm: id, site: a.park }),
@@ -1738,13 +2237,25 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     subjects.sort((l, r) => Number(!!arms.get(r).carrierHome) - Number(!!arms.get(l).carrierHome));
     if (job && (job.verb === 'park' || job.verb === 'park-all')) {
       job.paused = false;
-      for (const id of subjects)
-        if (!job.steps.some((s) => s.action === 'park-arm' && s.arm === id))
+      for (const id of subjects) {
+        if (!job.steps.some((s) => s.action === 'park-arm' && s.arm === id)) {
           job.steps.push(event('park-arm', { arm: id }));
+          if (arms.get(id).wingAssist)
+            job.steps.push({ kind: 'solar-wing', arm: id, restore: true });
+          const core = armCore(arms.get(id));
+          if (workWings.has(core))
+            job.steps.push({ kind: 'work-wings', arm: id, core, restore: true });
+        }
+      }
       return okay();
     }
     if (job?.motion?.kind === 'grip' || job?.motion?.kind === 'camera-transfer') {
       // Finish the lock/release transaction before changing its physical owner.
+      job.parkRequest = subjects;
+      job.paused = false;
+      return okay();
+    }
+    if (job?.motion?.kind === 'solar-wing') {
       job.parkRequest = subjects;
       job.paused = false;
       return okay();
@@ -1763,6 +2274,13 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     return begin(subjects[0], subjects.length > 1 ? 'park-all' : 'park', [
       ...reverse,
       ...subjects.map((arm) => event('park-arm', { arm })),
+      ...subjects
+        .filter((arm) => arms.get(arm)?.wingAssist)
+        .map((arm) => ({ kind: 'solar-wing', arm, restore: true })),
+      ...workWings
+        .cores()
+        .filter((core) => subjects.some((id) => armCore(arms.get(id)) === core))
+        .map((core) => ({ kind: 'work-wings', arm: subjects[0], core, restore: true })),
     ]);
   }
   function pairedDeparture(c) {
@@ -1840,11 +2358,172 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     }
     return fail(blocker ? 'obstructed' : 'pose-unreachable', blocker);
   }
+  function retrySteps(a, targetId, alternative = false) {
+    const memo = a.carrierHome;
+    const local = memo && find(memo.remote)?.moduleId === find(targetId)?.moduleId;
+    return [
+      ...(local ? parkingSteps(a, true) : [event('park-arm', { arm: a.id })]),
+      event('request-site', { arm: a.id, site: targetId, retry: false, alternative }),
+    ];
+  }
+  function grappleSteps(a, targetId, retry = true, alternative = false) {
+    const id = a.id,
+      c = coupleFor(id),
+      paired = c?.stage === 'both';
+    if (
+      a.contact === targetId ||
+      (c?.stage === 'large' && c.owner === id) ||
+      (paired && c.owner === id)
+    )
+      return fail('end-occupied');
+    const status = inspect(id, targetId, { alternative });
+    if (!status.ok) return status;
+    const S = (name, fields = {}) => event(name, { arm: id, ...fields });
+    if (!job) {
+      const core = armCore(a);
+      // A pose that clears the near-side grip can trap the opposite elbow
+      // after a handover. Set the wing position before selecting that pose.
+      const withLab = [...sites.values()].some(
+        (site) =>
+          site.moduleId !== core &&
+          parentCore(site.moduleId) === core &&
+          ['WT_FORE', 'MT_FORE'].includes(site.object.userData.siteId)
+      );
+      if (
+        withLab &&
+        !arms.get(core)?.wingAssist &&
+        workWings.claim(core, wingTracking()) &&
+        !workWings.ready(core)
+      )
+        return {
+          ...okay(),
+          steps: [{ kind: 'work-wings', arm: id, core }, S('request-site', { site: targetId })],
+        };
+    }
+    if (paired && a.contact)
+      return {
+        ...okay(),
+        steps: [
+          S('deposit-small', { site: a.contact, owner: c.owner }),
+          S('request-site', { site: targetId }),
+        ],
+      };
+    if (status.returnVia)
+      return retry ? { ...okay(), steps: retrySteps(a, targetId) } : fail('out-of-reach');
+    const steps = [];
+    if (status.ferry) {
+      const large = arms.get(status.ferry.owner),
+        equipment = couplers.get(large.id);
+      const gateway = status.ferry.site;
+      if (!state(id).atHome || a.contact) steps.push(S('park-arm'));
+      if (!state(large.id).atHome) steps.push(event('park-arm', { arm: large.id }));
+      steps.push(
+        reach(large.id, equipment.rackId),
+        grip(large.id, 'wrist', 1),
+        event('take', { arm: large.id, owner: large.id }),
+        event('prepare-rendezvous', { arm: large.id, owner: large.id, peer: id }),
+        event('clear-pair', { arm: large.id, owner: large.id }),
+        S('request-site', { site: gateway, retry: false })
+      );
+      if (targetId !== gateway)
+        steps.push(
+          S('deposit-small', { site: gateway, owner: large.id }),
+          S('request-site', { site: targetId, retry: false })
+        );
+      return { ...okay(), steps };
+    }
+    let working = otherEnd(a.supportEnd),
+      preview;
+    if (status.handover) {
+      if (a.grips[working] < 0.999 || !metrics(id, a.contact)?.aligned) return fail('not-aligned');
+      // Test with the new end fixed before releasing the original support.
+      const next = status.walkVia[0] || targetId;
+      const trial = previewSupport(
+        a,
+        { base: a.contact, supportEnd: working, departure: a.base },
+        () => planReach(a, reach(id, next, { explore: true }), find(next))
+      );
+      if (!trial.path) {
+        if (retry) return { ...okay(), steps: retrySteps(a, targetId) };
+        return fail(trial.reason, trial.blocker);
+      }
+      if (trial.path.length)
+        preview = { site: next, base: a.contact, start: [...a.task.angles], path: trial.path };
+      steps.push(S('aligned', { site: a.contact }), grip(id, a.supportEnd, 0), S('step'));
+      working = a.supportEnd;
+    }
+    const approach = (site) => {
+      const step = reach(id, site, { explore: true, ...(retry && { retryTarget: targetId }) });
+      if (preview?.site === site) {
+        handoverPlans.set(step, preview);
+        preview = null;
+      }
+      return step;
+    };
+    for (const [i, berth] of status.walkVia.entries()) {
+      const alreadyLocked = i === 0 && berth === a.park && state(id).atHome;
+      if (!alreadyLocked) steps.push(approach(berth));
+      steps.push(S('aligned', { site: berth }));
+      if (!alreadyLocked) steps.push(grip(id, working, 1));
+      steps.push(S('contact', { site: berth }), grip(id, otherEnd(working), 0), S('step'));
+      working = otherEnd(working);
+    }
+    steps.push(
+      paired ? { kind: 'paired', arm: id, owner: c.owner, site: targetId } : approach(targetId),
+      S('aligned', { site: targetId }),
+      grip(id, working, 1),
+      S('contact', { site: targetId })
+    );
+    return { ...okay(), steps };
+  }
+  function continueToSite(id, site) {
+    const a = arms.get(id);
+    if (site && (a.base === site || a.contact === site)) return restoreIdleWings();
+    return command(id, 'grapple', site);
+  }
+  function restoreIdleWings() {
+    if (job) return okay();
+    const free = workWings
+      .cores()
+      .filter(
+        (core) =>
+          arms.has(core) &&
+          [...arms.values()].every((a) => armCore(a) !== core || state(a.id).atHome)
+      );
+    if (!free.length) return okay();
+    if (wingTracking()) {
+      for (const core of free) workWings.release(core);
+      return okay();
+    }
+    const reason = lastReason;
+    const result = begin(
+      free[0],
+      'restore-wings',
+      free.map((core) => ({ kind: 'work-wings', arm: core, core, restore: true }))
+    );
+    if (reason && result.ok && job) job.completionReason = reason;
+    return result;
+  }
   function command(id, verb, targetId) {
     const a = addArm(id);
     if (!a) return fail('no-arm');
     for (const key of rigs.keys()) addArm(key);
     if (verb === 'park') return startParking([id]);
+    if (!job && verb === 'queue-site') return continueToSite(id, targetId);
+    if (
+      job &&
+      verb === 'queue-site' &&
+      job.verb === 'grapple' &&
+      job.owner === id &&
+      !job.parkRequest
+    ) {
+      const target = find(targetId);
+      if (!target) return fail('no-site');
+      if (target.family !== family(a.rig.type)) return fail('wrong-interface');
+      if (occupiedByOther(a, target)) return fail('occupied');
+      job.queuedSite = targetId === job.destination ? null : targetId;
+      return okay();
+    }
     if (job) return fail(job.paused ? 'paused' : 'busy');
     if (verb === 'camera') {
       if (a.task.transfer) return fail('busy');
@@ -1857,33 +2536,22 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
       c = coupleFor(id),
       busy = c?.stage === 'both' || (c?.stage === 'large' && c.owner === id);
     const S = (name, data = {}) => event(name, { arm: id, ...data });
+    if (verb === 'zenith') {
+      if (a.rig.type !== 'TH') return fail('large-required');
+      if (busy) return fail('separate-first');
+      const site = zenithSite(a);
+      if (!site) return fail('no-site');
+      if (occupiedByOther(a, site)) return fail('occupied');
+      if (zenithReady(a, site)) return okay();
+      const arrival =
+        a.base === site.id || a.contact === site.id
+          ? { ...okay(), steps: [] }
+          : grappleSteps(a, site.id);
+      return arrival.ok ? begin(id, verb, arrival.steps, site.id) : arrival;
+    }
     if (verb === 'grapple') {
-      if (a.contact || (busy && c.owner === id)) return fail('end-occupied');
-      const status = inspect(id, targetId);
-      if (!status.ok) return status;
-      const steps = [];
-      let working = which;
-      for (const [i, berth] of status.walkVia.entries()) {
-        // At launch both ends are already instrumented and locked. Transfer
-        // the load to the wrist before releasing the native shoulder.
-        const alreadyLocked = i === 0 && berth === a.park && state(id).atHome;
-        if (!alreadyLocked) steps.push(reach(id, berth));
-        steps.push(S('aligned', { site: berth }));
-        if (!alreadyLocked) steps.push(grip(id, working, 1));
-        steps.push(S('contact', { site: berth }), grip(id, otherEnd(working), 0), S('step'));
-        working = otherEnd(working);
-      }
-      const go =
-        c?.stage === 'both' && c.partner === id
-          ? { kind: 'paired', arm: id, owner: c.owner, site: targetId }
-          : reach(id, targetId);
-      return begin(id, verb, [
-        ...steps,
-        go,
-        S('aligned', { site: targetId }),
-        grip(id, working, 1),
-        S('contact', { site: targetId }),
-      ]);
+      const result = grappleSteps(a, targetId);
+      return result.ok ? begin(id, verb, result.steps, targetId) : result;
     }
     if (verb === 'release') {
       if (!a.contact) return fail('no-contact');
@@ -1924,15 +2592,86 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
   }
   function tick(dt) {
     if (!job || job.paused || !(dt > 0)) return false;
+    const clearance = solarControl.prepare(job, dt);
+    if (!clearance.ready) {
+      if (clearance.missing) rejected(fail('support-removed'));
+      return true;
+    }
+    if (clearance.moved) return true;
     const result = runEventQueue();
     if (!result.ok) {
       rejected(result);
       return true;
     }
-    if (!job) return true;
+    if (!job || !job.motion) return true;
     const motion = job.motion,
       step = job.steps[job.i],
       a = arms.get(step.arm);
+    if (
+      step.restore &&
+      wingTracking() &&
+      (motion.kind === 'work-wings' || motion.kind === 'solar-wing')
+    ) {
+      job.motion = null;
+      const outcome = runEventQueue();
+      if (!outcome.ok) rejected(outcome);
+      return true;
+    }
+    if (motion.kind === 'work-wings') {
+      const move = workWings.advance(step.core, step.restore, dt);
+      if (move.missing || move.hit) {
+        rejected(fail(move.missing ? 'support-removed' : 'work-wings-obstructed', move.hit));
+      } else if (move.done) {
+        if (!step.restore && job.queuedSite) {
+          const { owner, queuedSite } = job;
+          job = null;
+          const result = continueToSite(owner, queuedSite);
+          if (!result.ok) rejected(result);
+          return true;
+        }
+        job.motion = null;
+        job.i++;
+        const result = runEventQueue();
+        if (!result.ok) rejected(result);
+      }
+      return true;
+    }
+    if (motion.kind === 'solar-wing') {
+      if (!a?.wingAssist || !solarWing.available(a.id)) {
+        rejected(fail('support-removed'));
+        return true;
+      }
+      const current = solarWing.read(a.id),
+        delta = wingDelta(current, motion.to);
+      const turn = Math.sign(delta) * Math.min(Math.abs(delta), dt * SOLAR_WING_DEGREES_PER_SECOND);
+      const arrived = Math.abs(delta - turn) < 0.00001;
+      const next = arrived ? motion.to : wingDelta(0, current + turn);
+      const hit = solarWing.sweep(a.id, current, next, arms);
+      if (hit) {
+        rejected(fail('solar-wing-obstructed', hit));
+        return true;
+      }
+      a.wingAssist.current = next;
+      solarWing.set(a.id, next);
+      if (arrived) {
+        if (step.restore) {
+          solarWing.set(a.id, workWings.has(a.id) ? a.wingAssist.original : null);
+          a.wingAssist = null;
+        }
+        job.motion = null;
+        job.i++;
+        if (job.parkRequest) {
+          const ids = job.parkRequest;
+          job = null;
+          const park = startParking(ids);
+          if (!park.ok) rejected(park);
+        } else {
+          const result = runEventQueue();
+          if (!result.ok) rejected(result);
+        }
+      }
+      return true;
+    }
     if (
       step.kind === 'stow-camera' ||
       motion.kind === 'camera-transfer' ||
@@ -2005,9 +2744,16 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     return true;
   }
   function snapshot() {
+    const cores = new Set([
+      ...workWings.cores(),
+      ...Object.keys(job?.wingCorridor || {}),
+      ...[...arms.values()].filter((a) => a.wingAssist).map((a) => a.id),
+    ]);
     return {
+      ...(cores.size && { wingPose: solarControl.snapshot(cores) }),
       version: 1,
       layout: siteLayout,
+      ...(workWings.cores().length && { workWings: workWings.snapshot() }),
       arms: Object.fromEntries(
         [...arms].map(([id, a]) => [
           id,
@@ -2020,6 +2766,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
             carrierHome: copy(a.carrierHome),
             supportEnd: a.supportEnd,
             berthLocked: a.berthLocked,
+            ...(a.wingAssist ? { wingAssist: copy(a.wingAssist) } : {}),
             ...(a.captureGuard ? { captureGuard: a.captureGuard } : {}),
             history: copy(a.history),
             supportTrail: copy(a.supportTrail),
@@ -2100,6 +2847,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     },
     command(id, verb, target) {
       const result = command(id, verb, target);
+      releaseIdleMotors();
       if (!job && !result.ok) {
         lastReason = result.reason;
         lastBlocker = result.blocker || null;
@@ -2109,7 +2857,16 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     inspect,
     metrics,
     pairMetrics,
-    tick,
+    tick(dt) {
+      try {
+        return tick(dt);
+      } finally {
+        releaseIdleMotors();
+      }
+    },
+    releaseWings: solarControl.release,
+    trackWing: (core, side, from, target, budget) =>
+      solarControl.track(core, side, from, target, budget, job),
     snapshot,
     rebuild,
     sites(id) {
@@ -2123,6 +2880,7 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     stop() {
       if (!job) return false;
       job.paused = true;
+      solarControl.release();
       return true;
     },
     resume() {
@@ -2132,6 +2890,9 @@ export function createStationArmOperations({ groups, rigs, exercise, saved }) {
     },
     get busy() {
       return !!job;
+    },
+    get restoringWorkWings() {
+      return job?.verb === 'restore-wings' && !job.paused;
     },
     get reason() {
       return lastReason;

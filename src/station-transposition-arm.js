@@ -1,8 +1,9 @@
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
-import { computeBoundsTree } from 'three-mesh-bvh';
+import { meshBoundsTree } from './mesh-bounds-tree.js';
 import { readArmRig, createArmExercise, stationObstacles } from './station-arm-rig.js';
 import {
   createArmKinematics,
+  jointLimitViolation,
   angleDistance,
   frameError,
   relativeFrame,
@@ -79,7 +80,7 @@ export function createArmRelocation(
     const inactive = group.getObjectByName('ARM_WT_MOBILE');
     inactive?.traverseVisible((n) => {
       if (!n.isMesh) return;
-      if (!n.geometry.boundsTree) computeBoundsTree.call(n.geometry);
+      meshBoundsTree(n.geometry);
       colliders.push(n);
     });
   }
@@ -175,7 +176,7 @@ export function createArmRelocation(
     }
     return true;
   }
-  const valid = keyframes();
+  const valid = keyframes() && keys.every(([, q]) => !jointLimitViolation(rig.joints, q));
   let last = null,
     disposed = false;
   function pose(progress) {

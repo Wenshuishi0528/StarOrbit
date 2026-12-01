@@ -11,6 +11,7 @@ version = app.get('displayVersion', app['version'])
 parser = argparse.ArgumentParser()
 parser.add_argument('output', type=Path)
 parser.add_argument('--macos-launcher',type=Path)
+parser.add_argument('--allow-oversize', action='store_true', help='Package this release even when its uncompressed size exceeds the usual budget.')
 args = parser.parse_args()
 files = ['StarOrbit.html', 'StarOrbitPro.html', '启动星轨.command',
          'scripts/serve.py', 'scripts/cloud_service.py', 'scripts/satcorps.py', 'scripts/cloud_quality.py', 'scripts/cloud_history.py', 'scripts/gmgsi.py', 'scripts/himawari.py', 'scripts/cloud_history_service.py', 'scripts/cloud_versions.py', 'scripts/http_download.py', 'scripts/cloud-requirements.txt']
@@ -32,7 +33,7 @@ for name in files:
 size = sum(len(packed_documents[name]) if name in packed_documents else (root / name).stat().st_size for name in files)
 size += sum(p.stat().st_size for p in launcher_files)
 # Native day/night imagery is retained; large JSON is split into bounded inert blocks.
-if size > 1_200_000_000:
+if size > 1_200_000_000 and not args.allow_oversize:
     raise SystemExit(f'Runtime package is {size} bytes, exceeding the 1200 MB budget')
 args.output.parent.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:

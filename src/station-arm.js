@@ -143,6 +143,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     afterRelease = null,
     before,
     placeholder,
+    zenithOverview = null,
     active = false,
     paused = false,
     lastPinUpdate = -Infinity,
@@ -156,8 +157,11 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     groups,
     rigs,
     exercise,
+    wingDrive: (id, degrees, side) => sim.tracker.armWing(id, degrees, side),
+    wingTracking: () => document.getElementById('autoTrack').checked,
     saved: saved.$operations,
   });
+  sim.tracker.trackArmWing = operations.trackWing;
   const storedJob = saved.$operations?.job;
   let returning = ['park', 'park-all'].includes(storedJob?.verb) || !!storedJob?.parkRequest;
   if (returning) returningChanged(true);
@@ -251,6 +255,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     const obstacles = stationObstacles(groups, sim.api.rig);
     for (const value of exercises.values()) value.setObstacles(obstacles);
     operations.rebuild();
+    if (!active && !returning) operations.releaseWings();
     if (removed) save();
     if (active) {
       work.change(selected, work.mode);
@@ -316,13 +321,36 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
           : [];
     const root = (rigs.get(pair[0]) || task.rig).root;
     const direction = outside.clone().applyQuaternion(root.getWorldQuaternion(tempQ));
-    const right = new Vector3(0, 1, 0).applyQuaternion(tempQ).cross(direction).normalize();
+    const cameraUp = new Vector3(0, 1, 0).applyQuaternion(tempQ);
+    const zenith =
+      work.mode === 'surface' &&
+      arm.zenithReady &&
+      work.catalog.find((site) => site.id === arm.zenithSite);
+    if (zenith) {
+      zenith.object.getWorldDirection(cameraUp);
+      const along = new Vector3(1, 0, 0)
+        .applyQuaternion(groups[selected].getWorldQuaternion(tempQ))
+        .projectOnPlane(cameraUp)
+        .normalize();
+      direction
+        .crossVectors(along, cameraUp)
+        .addScaledVector(along, -0.45)
+        .addScaledVector(cameraUp, 0.3)
+        .normalize();
+    }
+    const right = cameraUp.clone().cross(direction).normalize();
     up.crossVectors(direction, right).normalize();
     const points = training()
       ? task.framePoints.map((local) => local.clone().applyMatrix4(root.matrixWorld))
-      : work.mode === 'surface'
+      : work.mode === 'surface' && !zenith
         ? work.catalog.map((site) => site.object.getWorldPosition(new Vector3()))
         : [];
+    if (zenith)
+      points.push(
+        zenith.object
+          .getWorldPosition(new Vector3())
+          .addScaledVector(cameraUp, -1.35 * VIEW_UNITS_PER_METRE)
+      );
     if (!training()) {
       for (const [id, rig] of rigs) {
         if (id === selected || pair.includes(id)) {
@@ -350,7 +378,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
       .addScaledVector(direction, mid.z);
     const tanY = Math.tan(MathUtils.degToRad(camera.fov / 2)),
       tanX = tanY * camera.aspect;
-    const margin = 0.48 * VIEW_UNITS_PER_METRE;
+    const margin = (zenith ? 1.15 : 0.48) * VIEW_UNITS_PER_METRE;
     const distance =
       Math.max(
         ...dots.map(
@@ -440,7 +468,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     controls.update();
   }
   function followSite(reset = false) {
-    const site = work.target();
+    const site = work.target(true);
     if (!site) return;
     site.object.getWorldPosition(point);
     if (reset) {
@@ -507,7 +535,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   function setView(mode, reframe = false) {
     if (mode === 'installed' && (!training() || !['A', 'B'].includes(task.payloadAt))) return;
     if (mode !== view) keys.release();
-    if (mode === 'site' && (work.mode !== 'surface' || !work.target())) return;
+    if (mode === 'site' && !work.target(true)) return;
     if (view === 'external' && active && !reframe && mode !== 'external')
       outdoor = bookmark(camera, controls);
     view = mode;
@@ -858,16 +886,20 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
         : !inputs.armCargoManual.open && inputs.armCameraGuide.dataset.phase === 'complete'
           ? '相机已锁定。可切换到舱外相机查看。'
           : alignment
-      : reasonText(field.reason) ||
-        (state.contact
-          ? '两端已锁定。'
-          : state.combined
-            ? '组合接口已锁定。'
-            : state.atHome
-              ? view === 'wrist'
-                ? '先展开机械臂，再用镜头方向驾驶。'
-                : '当前已在初始停泊位。'
-              : '');
+      : work.mode === 'surface' &&
+          state.zenithReady &&
+          (!field.reason || work.target()?.id === state.zenithSite)
+        ? '天顶作业区已就绪。'
+        : reasonText(field.reason) ||
+          (state.contact
+            ? '两端已锁定。'
+            : state.combined
+              ? '组合接口已锁定。'
+              : state.atHome
+                ? view === 'wrist'
+                  ? '先展开机械臂，再用镜头方向驾驶。'
+                  : '当前已在初始停泊位。'
+                : '');
     const message = paused
       ? '运动已暂停。'
       : task.transferPhase ||
@@ -876,7 +908,9 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
           : motion
             ? '机械臂正在移动。'
             : notice || status);
-    assignText(inputs.armNotice, t(message, noticeParams));
+    const messageParams =
+      state.wingDegrees != null ? { ...noticeParams, degrees: state.wingDegrees } : noticeParams;
+    assignText(inputs.armNotice, t(message, messageParams));
     inputs.armNotice.toggleAttribute('data-error', !!notice && noticeError && message === notice);
     inputs.armOpenWing.hidden = !blockedWing || locked || !notice || message !== notice;
     dialog.dataset.motion = paused
@@ -993,7 +1027,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     }
     save();
   }
-  function selectMode(mode) {
+  function selectMode(mode, nextView = 'external') {
     keys.release();
     if (mode === work.mode) return;
     capture.clear();
@@ -1003,7 +1037,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     outdoor = null;
     if (work.mode === 'payload') setTraining(selected, false);
     work.change(selected, mode);
-    setView('external', true);
+    setView(nextView, nextView === 'external');
     hardwareChanged();
     refresh();
   }
@@ -1068,6 +1102,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     keys.close();
     setTraining(selected, false);
     operations.hideTraining();
+    operations.releaseWings();
     hardwareChanged();
     if (!operations.state(selected).busy) paused = false;
     motion = null;
@@ -1159,6 +1194,16 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
       if (signature !== opsSignature) {
         opsSignature = signature;
         if (!state.busy) {
+          if (
+            zenithOverview?.id === selected &&
+            state.zenithReady &&
+            view === 'external' &&
+            work.mode === 'surface' &&
+            camera.position.distanceToSquared(zenithOverview.eye) < 1e-7 &&
+            controls.target.distanceToSquared(zenithOverview.target) < 1e-7
+          )
+            frame();
+          zenithOverview = null;
           for (const id of rigs.keys()) sim.tracker.refreshPose(id);
           if (state.reason) {
             if (state.reason === 'obstructed' && state.blocker) showObstruction(state.blocker);
@@ -1269,6 +1314,23 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     );
   };
   inputs.armDeploy.onclick = () => result(operations.command(selected, 'deploy'));
+  inputs.armZenithAction.onclick = () => {
+    if (work.mode !== 'surface' || inputs.armZenithAction.disabled) return;
+    const state = operations.state(selected);
+    if (!state.zenithSite || state.zenithReason || state.busy || state.paused) return;
+    if (state.zenithReady) {
+      selectMode('drive', 'wrist');
+      viewport.focus({ preventScroll: true });
+    } else {
+      capture.clear();
+      const action = operations.command(selected, 'zenith');
+      zenithOverview =
+        action.ok && view === 'external'
+          ? { id: selected, eye: camera.position.clone(), target: controls.target.clone() }
+          : null;
+      result(action);
+    }
+  };
   for (const [button, action] of [
     [inputs.armFieldAction, 'primary'],
     [inputs.armFieldRelease, 'secondary'],
@@ -1322,6 +1384,10 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     save();
   }
   function tickReturn(dt) {
+    if (!returning && operations.restoringWorkWings) {
+      returning = true;
+      returningChanged(true);
+    }
     if (!returning || active || !sim.capabilities.assembly || sim.sceneBusy || sim.missions?.busy)
       return;
     if (operations.tick(dt)) hardwareChanged();

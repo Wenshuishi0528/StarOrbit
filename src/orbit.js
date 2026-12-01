@@ -232,6 +232,7 @@ export function snapshotFromState(pv, t) {
   };
 }
 export const wrap = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
+export const SOLAR_WING_DEGREES_PER_SECOND = 3;
 export function bestAngles(s, dual, previous = { roll: 0, left: 0 }) {
   const pitch = (Math.atan2(s[0], dual ? Math.hypot(s[1], s[2]) : s[2]) * 180) / Math.PI;
   if (!dual) return { roll: 0, pitch };

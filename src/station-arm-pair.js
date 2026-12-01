@@ -1,5 +1,10 @@
 import { Matrix4, MathUtils, Quaternion, Vector3 } from 'three';
-import { angleDistance, dampedStep, frameError } from './station-arm-kinematics.js';
+import {
+  angleDistance,
+  dampedStep,
+  frameError,
+  jointLimitViolation,
+} from './station-arm-kinematics.js';
 
 function chain(arm, q, support) {
   const mobile = arm.kin.mobileWorld(q, support, arm.supportEnd);
@@ -60,6 +65,7 @@ export function combinedKinematics(large, small, coupler, supportMatrix) {
       );
     const best = [];
     for (const seed of seeds) {
+      if (jointLimitViolation(joints, seed)) continue;
       let q = seed.slice(),
         last = Infinity,
         stalled = 0;
@@ -92,6 +98,13 @@ export function combinedKinematics(large, small, coupler, supportMatrix) {
   return { forward, solve, jacobian };
 }
 export function pairedSweep(large, small, from, to, commit = false, step = 1.2) {
+  for (const q of [from, to]) {
+    if (q?.length !== 14) return large.rig.joints[0].node;
+    const limit =
+      jointLimitViolation(large.rig.joints, q.slice(0, 7)) ||
+      jointLimitViolation(small.rig.joints, q.slice(7));
+    if (limit) return limit.node;
+  }
   const initial = [...large.task.angles, ...small.task.angles],
     n = Math.max(1, Math.ceil(angleDistance(from, to) / step));
   let last = from,

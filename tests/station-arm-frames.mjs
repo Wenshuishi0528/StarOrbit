@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { armCaptureLimits, armCaptureWindow } from '../src/station-arm-capture.js';
 import { readFile } from 'node:fs/promises';
-import { Group, Quaternion, Vector3 } from 'three';
+import { Box3, Group, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   armAdapterFrame,
@@ -12,7 +12,7 @@ import {
 } from '../src/station-arm-frames.js';
 import { readArmRig } from '../src/station-arm-rig.js';
 
-const asset = await readFile(new URL('../assets/station.glb', import.meta.url));
+const asset = await readFile(process.argv[2] ?? new URL('../assets/station.glb', import.meta.url));
 const { scene } = await new GLTFLoader().parseAsync(
   asset.buffer.slice(asset.byteOffset, asset.byteOffset + asset.byteLength),
   ''
@@ -26,6 +26,37 @@ const position = (node) => node.getWorldPosition(new Vector3());
 const axis = (frame, column) => new Vector3().setFromMatrixColumn(frame, column);
 function near(a, b, message) {
   assert(a.distanceTo(b) < 0.00001, message + ' ' + a.toArray() + ' / ' + b.toArray());
+}
+
+// Check the visible capture rod or circular small socket, including the four stow seats.
+assembly.updateMatrixWorld(true);
+const sites = scene.getObjectsByProperty('isObject3D', true).filter((node) => node.userData.siteId);
+assert.equal(sites.length, 17);
+assert.equal(sites.filter((site) => site.userData.interfaceFamily === 'large').length, 8);
+const wentianFlank = scene.getObjectByName('CSS_SITE_WT_NODE_FLANK');
+assert(sites.includes(wentianFlank));
+assert.equal(wentianFlank.userData.interfaceFamily, 'large');
+for (const site of sites) {
+  const small = site.userData.interfaceFamily === 'small';
+  const part = site
+    .getObjectsByProperty('isObject3D', true)
+    .find((node) =>
+      small ? /_body$/i.test(node.name) : /(_PIN_rod|FOLDING_CAPTURE_ROD)$/.test(node.name)
+    );
+  assert(part, site.name);
+  const toSite = site.matrixWorld.clone().invert();
+  const box = new Box3();
+  const v = new Vector3();
+  part.traverse((mesh) => {
+    if (!mesh.isMesh || (small && mesh.material.name !== 'Arm_Core_end_blackened_face')) return;
+    const toFace = toSite.clone().multiply(mesh.matrixWorld);
+    const positions = mesh.geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++)
+      box.expandByPoint(v.fromBufferAttribute(positions, i).applyMatrix4(toFace));
+  });
+  assert(!box.isEmpty(), site.name);
+  const centre = box.getCenter(v);
+  assert(Math.hypot(centre.x, centre.y) < 1e-4, site.name + ' capture axis misses its hardware');
 }
 
 for (const type of ['TH', 'WT']) {

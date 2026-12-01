@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { Group, Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { computeBoundsTree } from 'three-mesh-bvh';
+import { meshBoundsTree } from '../src/mesh-bounds-tree.js';
 import { assemblyPresetSlots, describeAssembly, placementMatrices } from '../src/assembly.js';
 import { VIEW_UNITS_PER_METRE } from '../src/missions.js';
 import {
@@ -318,10 +318,10 @@ function verifySmallRide(id, workingEnd, combined) {
     live.updateMatrixWorld(true);
     const collar = worn.restraint.getObjectByName('EVA_WT_COLLAR');
     assert(collar, 'The temporary shoe is installed only on the small end');
-    if (!collar.geometry.boundsTree) computeBoundsTree.call(collar.geometry);
+    meshBoundsTree(collar.geometry);
     const inverse = collar.matrixWorld.clone().invert();
     for (const part of hardParts) {
-      if (!part.geometry.boundsTree) computeBoundsTree.call(part.geometry);
+      meshBoundsTree(part.geometry);
       const toBand = inverse.clone().multiply(part.matrixWorld);
       assert(
         !collar.geometry.boundsTree.intersectsGeometry(part.geometry, toBand),

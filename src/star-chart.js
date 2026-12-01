@@ -1,7 +1,7 @@
 import { SkyReferenceLayer } from './sky-reference-layer.js';
 import { SKY_REFERENCE_GLYPHS } from './sky-reference.js';
 import * as THREE from 'three';
-import { computeBoundsTree } from 'three-mesh-bvh';
+import { meshBoundsTree } from './mesh-bounds-tree.js';
 import { getSkyCulture, normalizeSkyCulture } from './sky-cultures.js';
 import { equatorial } from './environment-math.js';
 import { solarLabel } from './solar-targets.js';
@@ -465,7 +465,7 @@ export class StarChart {
         !Object.keys(geometry.morphAttributes).length &&
         (geometry.index?.count || geometry.attributes.position.count) > 6144
       )
-        computeBoundsTree.call(geometry);
+        meshBoundsTree(geometry);
       this.hits.length = 0;
       ray.intersectObject(mesh, false, this.hits);
       if (this.hits.length) return true;

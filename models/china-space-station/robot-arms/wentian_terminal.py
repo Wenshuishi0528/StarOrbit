@@ -25,7 +25,7 @@ def outline(cx,cy,r,b=.8,n=36):
     return [(cx+math.cos(i*math.tau/n)*r,cy+math.sin(i*math.tau/n)*r*b) for i in range(n)]
 
 
-def plate(g,edge,holes,top,back,face,side):
+def plate(g,edge,holes,top,back,face,side,project=lambda x,y,z:(x,y,z)):
     paths=[edge,*holes]
     pts,eds=[],[]
     for path in paths:
@@ -33,8 +33,8 @@ def plate(g,edge,holes,top,back,face,side):
         pts.extend(Vector(v) for v in path)
         eds.extend((start+i,start+(i+1)%len(path)) for i in range(len(path)))
     v,_,fs,*_=delaunay_2d_cdt(pts,eds,[],0,.0000001)
-    hi=[g.vertex((p.x,p.y,top)) for p in v]
-    lo=[g.vertex((p.x,p.y,back)) for p in v]
+    hi=[g.vertex(project(p.x,p.y,top)) for p in v]
+    lo=[g.vertex(project(p.x,p.y,back)) for p in v]
     def inside(p,loop):
         crosses=False
         for i,(x,y) in enumerate(loop):
@@ -47,7 +47,7 @@ def plate(g,edge,holes,top,back,face,side):
         g.face(tuple(hi[i] for i in tri),face)
         g.face(tuple(lo[i] for i in reversed(tri)),side)
     for i,path in enumerate(paths):
-        a=[g.vertex((x,y,back)) for x,y in path];b=[g.vertex((x,y,top)) for x,y in path]
+        a=[g.vertex(project(x,y,back)) for x,y in path];b=[g.vertex(project(x,y,top)) for x,y in path]
         for j in range(len(path)):
             k=(j+1)%len(path)
             quad=(a[j],a[k],b[k],b[j])
@@ -188,21 +188,48 @@ def active(g,center,spec,base,make_child,parent,origin):
 
 
 def roll_support(g,face,cross):
-    # HIT's ground and flight photographs show two full-width insulated motor
-    # housings. The short cast neck sits within their cheeks. The published
-    # 716.1 mm locates axes, not the length of an exposed cylindrical link.
-    g.revolve(face,Z,[(.973,.479),(.995,.546),(1.076,.574),(1.139,.548)],
-              "chassis",40)
-    g.revolve(face,Z,[(1.116,.51),(1.19,.63),(1.29,.72),(1.80,.72),
-              (1.98,.65),(2.12,.52)],"fabric",36,fabric=True)
-    g.hoop(face+Z*1.31,Z,.73,.69,.053,"hem",36)
-    g.hoop(face+Z*1.93,Z,.675,.625,.055,"silver",36)
-    p=face+Vector((.04,0,2.015))
-    n=Vector(cross)-X*.28-Z*.23
-    axis=n-p
-    g.revolve(p,axis,[(0,.49),(.12*axis.length,.56),(.28*axis.length,.53),
-              (.65*axis.length,.50),(.84*axis.length,.61),(axis.length,.61)],
-              "fabric",32,fabric=True)
-    g.hoop(p+axis*.52,axis,.509,.47,.053,"hem",28)
-    for side in (-1,1):
-        g.tube(n+Y*(side*.36),Vector(cross)-X*.08+Y*(side*.36),.165,"paint",20)
+    # The flight installation has a compact covered drive and a cross-axis
+    # bearing immediately above it. The two lugs carry the load to the axle.
+    # Liu et al.'s 716.1 mm dimension runs to that axle from the mating face.
+    g.revolve(face,Z,[(.973,.48),(.995,.55),(1.068,.56),(1.104,.53)],"chassis",40)
+    g.revolve(face,Z,[(1.092,.53),(1.17,.64),(1.31,.70),(1.96,.70),
+              (2.16,.65),(2.29,.53)],"pale",40,fabric=True)
+    g.hoop(face+Z*1.27,Z,.70,.66,.047,"hem",36)
+    g.hoop(face+Z*2.16,Z,.656,.610,.055,"silver",40)
+    g.revolve(face,Z,[(2.265,.49),(2.30,.525),(2.45,.525),(2.50,.49)],
+              "silver",40)
+    g.box(face+Z*2.60,(1.56,.87,.42),"paint",.085)
+    pivot_z=cross.z-face.z
+    pivot=face+Z*pivot_z
+    radius=.34
+    edge=[(-.34,2.44),(.34,2.44),(.40,2.62),(.32,pivot_z-.34)]
+    edge.extend((radius*math.cos(a*math.pi/16),pivot_z+radius*math.sin(a*math.pi/16)) for a in range(17))
+    edge.extend(((-.32,pivot_z-.34),(-.40,2.62)))
+    hole=outline(0,pivot_z,.198,1,28)
+    for sign in (-1,1):
+        lo,hi=sorted((sign*.492,sign*.799))
+        plate(g,edge,[hole],hi,lo,"pale","paint",lambda y,z,x:face+Vector((x,y,z)))
+        g.hoop(pivot+X*(sign*.804),X,.255,.196,.042,"silver",32)
+
+
+def yaw_shaft(g,motor,offset):
+    # The input trunnion and the motor centre occupy different points on the
+    # same longitudinal yaw axle. Its journal goes through both clevis ears.
+    p=motor-X*offset
+    g.revolve(p,X,[(-.849,.169),(-.82,.193),(.84,.193),(.87,.235),
+              (.93,.288),(1.01,.303),(offset-.60,.303),(offset-.57,.366),
+              (offset-.46,.366)],"paint",36)
+    g.revolve(p,X,[(-.478,.275),(-.451,.427),(-.37,.49),(.37,.49),
+              (.451,.427),(.478,.275)],"pale",36)
+    g.hoop(p+X*(offset-.64),X,.328,.292,.06,"silver",32)
+
+
+def pitch_coupling(g,yaw,pitch):
+    # Across the stowed arm the two gear housings are on one transverse line.
+    # End collars bear against both gear cases as the links are articulated.
+    direction=pitch-yaw
+    length=direction.length
+    g.revolve(yaw,direction,[(.49,.30),(.59,.39),(.67,.405),(.78,.351),
+              (length-.75,.351),(length-.67,.405),(length-.55,.405),
+              (length-.50,.33)],"pale",32)
+    g.hoop(yaw+direction.normalized()*(length-.70),direction,.404,.363,.062,"silver",32)

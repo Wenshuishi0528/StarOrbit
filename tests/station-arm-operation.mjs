@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { BoxGeometry, Group, Matrix4, Mesh, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { computeBoundsTree } from 'three-mesh-bvh';
+import { meshBoundsTree } from '../src/mesh-bounds-tree.js';
 import { assemblyPresetSlots, describeAssembly, placementMatrices } from '../src/assembly.js';
 import { createArmExercise, readArmRig, stationObstacles } from '../src/station-arm-rig.js';
 
@@ -28,9 +28,14 @@ for (const { id, type } of assembly.instances) {
   station.add(module);
 }
 station.updateMatrixWorld(true);
+// The GLB reuses this shell's index accessor for other, differently shaped
+// meshes. Building their obstacle trees must preserve the original ordering.
+const shellIndices = modules.TH_WENTIAN.getObjectByName('WT_Resource_tapered_column').geometry.index
+  .array;
+const originalShellIndices = shellIndices.slice();
 const colliders = stationObstacles(modules, wings);
 assert(colliders.length > 0);
-for (const mesh of colliders) if (!mesh.geometry.boundsTree) computeBoundsTree.call(mesh.geometry);
+assert.deepEqual(shellIndices, originalShellIndices);
 const local = (node) => node.getWorldPosition(new Vector3());
 const close = (actual, expected, label, tolerance = 1e-6) =>
   assert(Math.abs(actual - expected) <= tolerance, label + ' (' + actual + ' vs ' + expected + ')');
@@ -66,7 +71,7 @@ function verifyPinClearance(task, rig) {
   const inverse = new Matrix4(),
     intoShell = new Matrix4();
   for (const shell of solids) {
-    if (!shell.geometry.boundsTree) computeBoundsTree.call(shell.geometry);
+    meshBoundsTree(shell.geometry);
     inverse.copy(shell.matrixWorld).invert();
     for (const shaft of pin)
       assert(
@@ -83,10 +88,10 @@ function surfaceGap(first, second) {
   const inverse = new Matrix4(),
     transform = new Matrix4();
   for (const part of meshes(first)) {
-    if (!part.geometry.boundsTree) computeBoundsTree.call(part.geometry);
+    meshBoundsTree(part.geometry);
     inverse.copy(part.matrixWorld).invert();
     for (const mate of meshes(second)) {
-      if (!mate.geometry.boundsTree) computeBoundsTree.call(mate.geometry);
+      meshBoundsTree(mate.geometry);
       const hit = part.geometry.boundsTree.closestPointToGeometry(
         mate.geometry,
         transform.multiplyMatrices(inverse, mate.matrixWorld)
@@ -190,7 +195,7 @@ function verifyRimCollision(task, rig) {
   obstacle.position.copy(rig.tip.localToWorld(surface));
   station.add(obstacle);
   obstacle.updateMatrixWorld(true);
-  computeBoundsTree.call(obstacle.geometry);
+  meshBoundsTree(obstacle.geometry);
   colliders.push(obstacle);
   assert.equal(
     task.move([...task.angles]),
@@ -475,7 +480,7 @@ for (const [id, type] of [
   obstacle.position.copy(local(rig.joints[3].node).lerp(local(rig.joints[4].node), 0.5));
   station.add(obstacle);
   obstacle.updateMatrixWorld(true);
-  computeBoundsTree.call(obstacle.geometry);
+  meshBoundsTree(obstacle.geometry);
   colliders.push(obstacle);
   const before = [...restored.angles],
     next = [...before];
