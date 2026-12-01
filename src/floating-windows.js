@@ -503,7 +503,8 @@ export function installFloatingWindows({ t, onLanguageChange, storageKey = FLOAT
     .concat('dialog')
     .join(',');
   function registerRoot(root) {
-    if (root.hasAttribute('data-floating-window')) return false;
+    if (root.hasAttribute('data-floating-window') || root.hasAttribute('data-workspace-fullscreen'))
+      return false;
     let definition = definitions.find((def) => root.matches(def.selector));
     if (!definition && root.tagName === 'DIALOG') {
       const key = root.id || root.getAttribute('aria-labelledby') || root.classList[0];

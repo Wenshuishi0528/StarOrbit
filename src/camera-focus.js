@@ -119,6 +119,7 @@ export function installCameraFocus(sim) {
     if (
       event.button !== 0 ||
       sim.view === 'orbit' ||
+      sim.stationArms?.active ||
       sim.freeFlight?.active ||
       sim.flightLab?.active ||
       sim.sceneBusy

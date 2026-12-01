@@ -1,0 +1,99 @@
+#guestbook {
+  background: #101b2b;
+  color: var(--text);
+  border: 1px solid #385267;
+  border-radius: 14px;
+  width: min(560px, 94vw);
+  max-height: 88dvh;
+  padding: 20px;
+  overflow: auto;
+}
+#guestbook::backdrop {
+  background: #020a13bb;
+}
+#guestbook .book-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#guestbook > .book-row:first-child {
+  padding-right: 25px;
+}
+#guestbook h2,
+#guestbook h3 {
+  margin: 0;
+}
+#guestbook h3,
+#guestbook label {
+  font-size: 15px;
+  font-weight: 600;
+}
+#guestbook form {
+  margin: 18px 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+#guestbook textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 76px;
+  margin: 8px 0;
+  background: #0b1523;
+  color: var(--text);
+  padding: 10px;
+  border: 1px solid #486074;
+  border-radius: 8px;
+  font: inherit;
+}
+#guestbookNick {
+  display: block;
+  width: min(100%, 22em);
+  margin: 8px 0 12px;
+  padding: 8px;
+  color: var(--text);
+  background: #0b1523;
+  border: 1px solid #486074;
+  border-radius: 8px;
+}
+#guestbook small,
+#guestbook p[role='status'] {
+  display: block;
+  color: #b2c5d6;
+  margin: 8px 0;
+  font-size: 13px;
+}
+#guestbook article {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+#guestbook article p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 5px 0;
+}
+#guestbook a {
+  color: var(--cyan);
+}
+#guestbook footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .header-links:has(#guestbookOpen) {
+    max-width: none;
+  }
+  .header-links:has(#guestbookOpen) #status {
+    position: absolute;
+    right: 140px;
+    bottom: 4px;
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

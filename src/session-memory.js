@@ -28,6 +28,7 @@ const settingsKeys = [
   'starorbit-star-density-default-v110',
   'starorbit-floating-windows-v1',
   'starorbit-free-flight-display-v1',
+  'starorbit-station-arms-v1',
   'starorbit-xuntian-instrument-v1',
   'starorbit-xuntian-guide-scale-v1',
   'starorbit-xuntian-formation-v1',
@@ -139,6 +140,7 @@ export async function installSessionMemory(sim, assembly) {
       resetting ||
       sim.helpExampleActive ||
       sim.freeFlight?.active ||
+      sim.stationArms?.active ||
       sim.mainFlight?.active ||
       sim.missions?.busy ||
       sim.sceneBusy

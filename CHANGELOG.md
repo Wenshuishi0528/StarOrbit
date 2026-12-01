@@ -1,5 +1,65 @@
 # Changelog / 更新记录
 
+## v1.84 · 2026-12-01
+
+修复巡天望远镜两侧太阳翼三角支架转动时斜边闪黑的问题。
+
+Rebuilt the sloping edges of both Xuntian solar-array brackets to stop the black flicker during rotation.
+
+## v1.83 · 2026-12-01
+
+天和、问天、梦天恢复舱表重做前的外观，保留现有机械臂和太阳翼根部。问天和梦天加固了两翼之间的公共转台。[模型说明](docs/station-arms.md#三舱实拍与打印模型)
+
+Restored the earlier Tianhe, Wentian and Mengtian hulls and reinforced the laboratories’ shared solar-array drive housings. The current arms, wing roots and Xuntian exterior are retained.
+
+## v1.82 · 2026-12-01
+
+天舟左右太阳翼的连接架各开两个贯穿孔，保留中央梁和两侧斜梁。
+
+Both Tianzhou solar-array yokes now have two through openings around the central web.
+
+## v1.81 · 2026-12-01
+
+天和、问天、梦天按各自实拍重做太阳翼根部。巡天、神舟换用贴壳短接口。天舟从推进舱侧铰点到每翼的三片半刚性阵板整体重建，两侧斜梁连到第一片的横梁。天和恢复旧打印模型的光顺舱面，保留径级、窗、舱门和机械臂工作位。[三舱实拍与模型取舍](docs/station-arms.md#三舱实拍与打印模型)
+
+Rebuilt all twelve array roots across six spacecraft, including both complete three-panel arrays on Tianzhou. Restored Tianhe’s smooth barrel sections and low-profile exterior features using photographs of the flight hardware and the original 1:200 print model.
+
+1∶200 打印套件含分舱 STL、装配试片和九盘 P2S 切片工程。每盘 G-code 已回读，224 项软件回归通过。[验收范围](docs/verification.md#v181-三舱实拍太阳翼与打印模型)
+
+## v1.80 · 2026-12-01
+
+重建天和、巡天、梦天和问天的舱表部件及翼根。机械臂腕端驾驶沿用飞行通用键位，屏幕按钮也可直接操纵。双臂可以一键收纳，教学相机和支架在任务中按需开启。[操作](使用说明.md#机械臂作业) · [模型依据](docs/station-arms.md)
+
+Rebuilt the exteriors of Tianhe, Xuntian, Mengtian and Wentian and revised their solar-array joints. Drive the free end of an arm using the flight keys or on-screen controls, or stow the installed arms in one action. Camera-training equipment is opt-in.
+
+## v1.79 · 2026-11-30
+
+天和大臂从小柱段下方起步，问天腕部按实物折腕形态重建。普通版可在三舱的永久抓点间换基座、沿支撑顺序归位，通过双面转接件连接原有两臂。控制台新增抓点近景、关节点动、暂停和键位表。[操作](使用说明.md#机械臂作业) · [资料与建模](docs/station-arms.md)
+
+Tianhe now starts under the small barrel, and Wentian has a rebuilt wrist. Both arms can grapple module fixtures, transfer support and return home. A two-sided adapter couples the original arms. The console adds fixture views, joint jogging, pause and keyboard controls. [Verification](docs/verification.md#v179-三舱抓点与双臂)
+
+本版通过 223 项自动回归，覆盖双臂跨舱交接、远端召回和拆舱恢复。All 223 automated checks passed, including cross-module handoff, retrieval and recovery after a module is removed.
+
+## v1.78 · 2026-11-30
+
+普通版依照研制团队的实物照片和分解图重建天和大机械臂末端。两端均有分瓣外壳和凹入的捕获口，支持从「末端近景」旋转观察执行器与载荷的接合过程。[模型依据](docs/station-arms.md#天和末端与适配器) · [操作](使用说明.md#机械臂作业)
+
+Rebuilt both end effectors of Tianhe’s large arm from the engineering team’s photographs and assembly drawings. A new close-up view lets you orbit the segmented housing and watch the tool engage the payload adapter. [Model references](docs/station-arms.md#天和末端与适配器)
+
+222 项回归通过，桌面、网页和断网单文件均完成捕获与安装。All 222 regression checks passed. Browser runs verified capture and installation on the desktop, web and offline builds. [验收 / Verification](docs/verification.md#v178-天和机械臂末端)
+
+## v1.77 · 2026-11-30
+
+普通版重建天和大机械臂和问天小机械臂。两臂各有七个可操纵关节，可从腕部相机观察接口，把舱外相机从货架搬到安装座，再切换到新机位。[操作](使用说明.md#机械臂作业) · [模型依据](docs/station-arms.md)
+
+Rebuilt Tianhe’s and Wentian’s robotic arms for the main viewer. Operate seven joints on either arm, use the wrist camera to align with a payload, and move an external camera from its rack to a working mount. [Model references](docs/station-arms.md)
+
+## v1.76 · 2026-11-28
+
+NASA 云图新增最近一天、三天与一周查询。主页留言板支持公开阅读和昵称发表，留言由接收服务写入 GitHub。
+
+NASA cloud archives gain one-, three- and seven-day filters. The guestbook shows public messages and accepts nicknames through a GitHub-backed relay.
+
 ## v1.75 · 2026-11-28
 
 天体简介按对象讲述图形、得名或早期观测。北斗的斗形与四时、巨蟹座的升天传说、气泡星云的发现分别有可追溯的出处；相关传说和后世影像可单独展开。编号恒星加入历史光谱和逐星测量记录，资料目录可按 HD、TYC 编号查找。219 项回归通过，并实测桌面、网页版与断网阅读。[验收记录](docs/verification.md#v175-天体故事与观测出处)

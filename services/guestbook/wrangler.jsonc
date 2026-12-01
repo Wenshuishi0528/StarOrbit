@@ -1,0 +1,9 @@
+{
+  "name": "starorbit-guestbook",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "ratelimits": [
+    {"name":"POST_LIMIT","namespace_id":"17601","simple":{"limit":2,"period":60}},
+    {"name":"TOTAL_LIMIT","namespace_id":"17602","simple":{"limit":20,"period":60}}
+  ]
+}

@@ -214,12 +214,11 @@ class CoverageService:
         states=[self.record(key)['state'] for key in keys]
         return {'pending':states.count('queued'),'running':states.count('running'),'ready':states.count('ready'),'error':states.count('error')}
     def snapshot(self,month,date=None):
-        from cloud_versions import month_value
-        month_value(month)
-        if date and (datetime.date.fromisoformat(date).isoformat()!=date or not date.startswith(month+'-')):
-            raise ValueError('日期不在所选月份')
+        from cloud_versions import recent_dates
+        window=recent_dates(month,date)
         with self.lock:
-            keys=[key for key,item in self.items.items() if item['date'].startswith(month+'-') and (not date or item['date']==date)]
+            keys=[key for key,item in self.items.items() if (item['date'] in window if window else
+                  item['date'].startswith(month+'-') and (not date or item['date']==date))]
             return {'items':[{'key':key,'coverageCheck':self.record(key)} for key in keys],'coverageStatus':self.counts(keys)}
     def save(self):
         self.path.parent.mkdir(parents=True,exist_ok=True)

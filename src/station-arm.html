@@ -1,0 +1,111 @@
+<div class="arm-topbar">
+  <h2 id="armTitle" data-copy="机械臂作业"></h2>
+  <label class="arm-choice"><span data-copy="选择机械臂"></span><select id="armSelect"></select></label>
+  <button id="armHome" type="button" aria-keyshortcuts="Home" data-copy="双臂一键收纳"></button>
+  <button id="armKeys" type="button" aria-controls="armKeyPanel" aria-expanded="false" data-copy="操作键位"></button>
+  <button id="armClose" type="button" data-copy="退出作业"></button>
+</div>
+<div class="arm-view">
+  <div id="armViewport" tabindex="0" role="region" data-label="机械臂三维操作视窗"></div>
+  <div id="armSiteMarkers"></div>
+  <div class="arm-view-actions" aria-label="视角选择">
+    <button id="armExternal" type="button" data-copy="外部视角"></button>
+    <button id="armSiteView" type="button" data-copy="抓点近景"></button>
+    <button id="armTool" type="button" data-copy="末端近景"></button>
+    <button id="armWrist" type="button" data-copy="腕端驾驶"></button>
+    <button id="armInstalled" type="button" data-copy="舱外相机"></button>
+  </div>
+  <div id="armReticle" aria-hidden="true" hidden></div>
+  <output id="armContact" data-copy="接口已对准" hidden></output>
+  <div id="armMarker" aria-hidden="true" hidden><i></i><span></span></div>
+  <label class="arm-light"><input type="checkbox" id="armLight" checked><span data-copy="作业照明"></span></label>
+  <div id="armKeyPanel" role="region" hidden aria-labelledby="armKeysTitle">
+    <h3 id="armKeysTitle" data-copy="操作键位"></h3>
+    <dl>
+      <dt><kbd>H</kbd> / <kbd>N</kbd></dt><dd data-copy="腕端向前 / 后退"></dd>
+      <dt><kbd>J</kbd> / <kbd>L</kbd></dt><dd data-copy="腕端向左 / 向右"></dd>
+      <dt><kbd>I</kbd> / <kbd>K</kbd></dt><dd data-copy="腕端向下 / 向上"></dd>
+      <dt><kbd>W</kbd> / <kbd>S</kbd></dt><dd data-copy="腕端低头 / 抬头"></dd>
+      <dt><kbd>A</kbd> / <kbd>D</kbd></dt><dd data-copy="腕端向左转 / 向右转"></dd>
+      <dt><kbd>Q</kbd> / <kbd>E</kbd></dt><dd data-copy="腕端左滚 / 右滚"></dd>
+      <dt><kbd>Shift</kbd></dt><dd data-copy="按住以低速驾驶腕端"></dd>
+      <dt><kbd>1–7</kbd></dt><dd data-copy="选择当前臂的关节"></dd>
+      <dt><kbd>A</kbd> <kbd>D</kbd></dt><dd data-copy="外部视角下减小或增大关节角度"></dd>
+      <dt><kbd>Shift</kbd> + <kbd>A</kbd> / <kbd>D</kbd></dt><dd data-copy="以 0.1° 精调"></dd>
+      <dt><kbd>G</kbd></dt><dd data-copy="执行当前作业动作"></dd>
+      <dt><kbd>Space</kbd></dt><dd data-copy="暂停或继续运动"></dd>
+      <dt><kbd>Home</kbd></dt><dd data-copy="双臂一键收纳"></dd>
+      <dt><kbd>V</kbd></dt><dd data-copy="切换观察视角"></dd>
+      <dt><kbd>?</kbd> / <kbd>Esc</kbd></dt><dd data-copy="收起键位表"></dd>
+    </dl>
+  </div>
+</div>
+<div class="arm-rail">
+  <section id="armPilot" hidden>
+    <h3 data-copy="腕端驾驶"></h3>
+    <p data-copy="按住屏幕按钮或对应字母键，机械臂会随腕部相机视线平移、转动。"></p>
+    <button id="armDeploy" type="button" class="arm-primary" data-copy="展开至驾驶姿态"></button>
+    <div class="arm-pilot-pad" role="group" data-label="腕端平移与转动"></div>
+    <label class="arm-training"><input type="checkbox" id="armPilotFine"><span data-copy="低速精调"></span></label>
+  </section>
+  <div class="arm-work-modes" role="group" data-label="作业类型">
+    <button type="button" id="armModeSurface" data-mode="surface" data-copy="舱面抓点"></button>
+    <button type="button" id="armModePair" data-mode="pair" data-copy="双臂组合"></button>
+    <button type="button" id="armModePayload" data-mode="payload" data-copy="相机搬运"></button>
+  </div>
+  <div class="arm-attachment">
+    <span data-copy="支撑位置"></span><output id="armBaseName"></output>
+    <span data-copy="自由端"></span><output id="armEndName"></output>
+  </div>
+  <section id="armFieldOps">
+    <h3 id="armFieldTitle"></h3>
+    <label class="arm-field" for="armSite"><span id="armSiteLabel"></span><select id="armSite"></select></label>
+    <p id="armFieldHint"></p>
+    <div class="arm-actions">
+      <button id="armFieldAction" type="button" class="arm-primary"></button>
+      <button id="armFieldRelease" type="button"></button>
+    </div>
+  </section>
+  <section id="armCargoJob" class="arm-job">
+    <h3 data-copy="舱外相机安装"></h3>
+    <label class="arm-training"><input type="checkbox" id="armTraining"><span data-copy="显示相机和练习支架"></span></label>
+    <div class="arm-cargo-controls" id="armCargoControls" hidden>
+    <p id="armHint" role="status"></p>
+    <label class="arm-field"><span data-copy="作业目标"></span><select id="armTarget"></select></label>
+    <div class="arm-actions">
+      <button id="armAlign" type="button"></button>
+      <button id="armAction" type="button" class="arm-primary"></button>
+    </div>
+    </div>
+  </section>
+  <div class="arm-feedback">
+    <div class="arm-metrics">
+      <div><span data-copy="位置偏差"></span><output id="armDistance"></output></div>
+      <div><span data-copy="姿态偏差"></span><output id="armError"></output></div>
+    </div>
+    <p id="armNotice" aria-live="polite"></p>
+  </div>
+  <section class="arm-joints">
+    <h3 data-copy="关节微调"></h3>
+    <div id="armJointStrip" role="group" data-label="各关节角度"></div>
+    <div class="arm-joint-row"><label for="armJoint" data-copy="选择关节"></label><select id="armJoint"></select></div>
+    <div class="arm-range">
+      <button id="armMinus" type="button" data-label="减小关节角度">−</button>
+      <input type="range" id="armAngle" step="0.1" data-label="关节转角">
+      <button id="armPlus" type="button" data-label="增大关节角度">+</button>
+      <output id="armDegrees" for="armAngle"></output>
+    </div>
+    <label class="arm-field"><span data-copy="点动步长"></span><select id="armJogStep"><option value="0.1">0.1°</option><option value="1" selected>1°</option><option value="5">5°</option></select></label>
+    <div class="arm-actions"><button type="button" id="armReset" data-copy="重置相机作业"></button></div>
+  </section>
+  <section id="armPointing" hidden>
+    <h3 data-copy="相机云台"></h3>
+    <label class="arm-gimbal"><span data-copy="水平转动"></span><input id="armPan" type="range" min="-120" max="120" step="1"><output for="armPan"></output></label>
+    <label class="arm-gimbal"><span data-copy="俯仰角"></span><input id="armTilt" type="range" min="-45" max="75" step="1"><output for="armTilt"></output></label>
+  </section>
+</div>
+<div class="arm-transport">
+  <div class="arm-key-strip" id="armJointKeys"><span><kbd>1–7</kbd> <b data-copy="选关节"></b></span><span><kbd>A</kbd> <kbd>D</kbd> <b data-copy="点动"></b></span><span><kbd>G</kbd> <b data-copy="作业动作"></b></span></div>
+  <div class="arm-key-strip" id="armPilotKeys" hidden><span><kbd>H/N</kbd> <b data-copy="前后"></b></span><span><kbd>J/L</kbd> <b data-copy="左右"></b></span><span><kbd>I/K</kbd> <b data-copy="上下"></b></span></div>
+  <button type="button" id="armPause" aria-keyshortcuts="Space"><kbd>Space</kbd> <span data-copy="暂停运动"></span></button>
+</div>

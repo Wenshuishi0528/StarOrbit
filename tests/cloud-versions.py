@@ -11,6 +11,19 @@ class VersionsTests(unittest.TestCase):
   cache = tempfile.TemporaryDirectory()
   self.addCleanup(cache.cleanup)
   return HistoryService(cache.name)
+ def test_recent_windows_follow_utc_calendar_across_year(self):
+  real=v.datetime.datetime
+  class Clock(real):
+   @classmethod
+   def now(cls,tz=None):return cls(2026,1,2,12,tzinfo=tz)
+  with patch.object(v.datetime,'datetime',Clock):
+   self.assertEqual(v.recent_dates('2026-01','last-1'),['2026-01-02'])
+   self.assertEqual(v.recent_dates('2026-01','last-3')[-1],'2025-12-31')
+   self.assertEqual(v.recent_dates('2024-02','last-7')[0],'2024-02-29')
+   with patch.object(v,'directory',side_effect=lambda m:['02'] if m=='2026-01' else ['31','24']),patch.object(v,'day_items',side_effect=lambda d:[{'date':d}]):
+    result=v.catalog('2026-01','last-7',True)
+   self.assertEqual([r['date'] for r in result['items']],['2026-01-02','2025-12-31'])
+   self.assertEqual(result['dates'],['2026-01-02'])
  def test_cancel_before_post_response_prevents_late_start(self):
   service=self.isolated_history();request_id='a'*32
   self.assertTrue(service.cancel(request_id))

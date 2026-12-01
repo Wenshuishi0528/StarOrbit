@@ -30,6 +30,8 @@ export default [
         // Replaced by build.mjs at bundle time.
         __WEB_BUILD__: 'readonly',
         __GROUND_PATCH_WORKER__: 'readonly',
+        __STATION_ARM_STYLE__: 'readonly',
+        __STATION_ARM_PANEL__: 'readonly',
         __TELEMETRY_WORKLET_SOURCE__: 'readonly',
         __CITY_TERRAIN_WORKER__: 'readonly',
         __ELEVATION_WORKER__: 'readonly',
@@ -42,7 +44,7 @@ export default [
     languageOptions: { globals: { ...globals.worker, ...globals.audioWorklet } },
   },
   {
-    files: ['*.js', '*.mjs', 'scripts/**/*.mjs'],
+    files: ['*.js', '*.mjs', 'scripts/**/*.mjs', 'services/guestbook/*.mjs'],
     languageOptions: { ecmaVersion: 2025, sourceType: 'module', globals: { ...globals.node } },
   },
   {

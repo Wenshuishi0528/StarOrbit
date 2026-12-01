@@ -1,4 +1,5 @@
 [
+  "tests/guestbook-service.mjs",
   "tests/pro-access.mjs",
   "tests/pro-observation-run.mjs",
   "tests/pro-observation-mission.mjs",
@@ -29,6 +30,10 @@
   "tests/constellation-art-data.mjs",
   "tests/constellation-art.mjs",
   "tests/assembly.mjs",
+  "tests/station-exteriors.mjs",
+  "tests/station-arms.mjs",
+  "tests/station-arm-operation.mjs",
+  "tests/station-arm-navigation.mjs",
   "tests/attitude.mjs",
   "tests/weather.mjs",
   "tests/startup-weather.mjs",

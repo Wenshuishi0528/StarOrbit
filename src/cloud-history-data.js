@@ -270,17 +270,48 @@ export async function cloudJSON(path, { method = 'GET', signal, timeout = 65000 
   return value;
 }
 export async function versionCatalog(provider, month, date = '', force = false, signal) {
-  if (provider === 'satcorps')
-    return cloudJSON(
-      'versions?' +
-        new URLSearchParams({
-          month,
-          ...(date ? { date } : {}),
-          force: force ? '1' : '0',
-          coverage: 'auto',
-        }),
-      { signal, timeout: 90000 }
+  if (provider === 'satcorps') {
+    const request = (month, date) =>
+      cloudJSON(
+        'versions?' +
+          new URLSearchParams({
+            month,
+            ...(date ? { date } : {}),
+            force: force ? '1' : '0',
+            coverage: 'auto',
+          }),
+        { signal, timeout: date.startsWith('last-') ? 220000 : 90000 }
+      );
+    try {
+      return await request(month, date);
+    } catch (error) {
+      // An already-running desktop service may still accept only individual dates.
+      if (error.status !== 400 || !/^last-(1|3|7)$/.test(date)) throw error;
+    }
+    const [year, number] = month.split('-').map(Number);
+    const end = Math.min(Date.UTC(year, number, 0), new Date().setUTCHours(0, 0, 0, 0));
+    const days = Array.from({ length: Number(date.slice(5)) }, (_, i) =>
+      new Date(end - i * 86400000).toISOString().slice(0, 10)
     );
+    const results = await Promise.allSettled(days.map((day) => request(day.slice(0, 7), day)));
+    signal?.throwIfAborted();
+    const good = results.flatMap((r, i) =>
+      r.status === 'fulfilled' ? [{ ...r.value, day: days[i] }] : []
+    );
+    if (!good.length) throw results[0].reason;
+    const missing = days.filter((day) => !good.some((r) => r.day === day));
+    return {
+      items: good.flatMap((r) => r.items),
+      dates: good.find((r) => r.day.startsWith(month))?.dates || [],
+      legacyMonths: [...new Set(good.map((r) => r.day.slice(0, 7)))],
+      message:
+        days.at(-1) +
+        ' — ' +
+        days[0] +
+        ' UTC' +
+        (missing.length ? ' · ⚠ ' + missing.join(', ') : ''),
+    };
+  }
   const dates = [],
     items = [],
     catalog = await viirsCatalog(force, signal),

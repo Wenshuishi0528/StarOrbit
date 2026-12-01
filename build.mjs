@@ -35,7 +35,8 @@ const image = (file) =>
       ';base64,' +
       fs.readFileSync(file).toString('base64');
 const packed = (file) => {
-  const bytes = zlib.gzipSync(fs.readFileSync(file), { level: 9 });
+  // The native CAD buffers compress more tightly with a smaller deflate block table.
+  const bytes = zlib.gzipSync(fs.readFileSync(file), { level: 9, memLevel: 6 });
   return split ? { url: publish(file, bytes, '.glb.gz') } : bytes.toString('base64');
 };
 import { SPACECRAFT, MISSIONS } from './src/missions.js';
@@ -118,6 +119,8 @@ const elevationWorker = await build({
 });
 const appDefine = {
   __GROUND_PATCH_WORKER__: JSON.stringify(groundWorker.outputFiles[0].text),
+  __STATION_ARM_STYLE__: JSON.stringify(fs.readFileSync('src/station-arm.css', 'utf8')),
+  __STATION_ARM_PANEL__: JSON.stringify(fs.readFileSync('src/station-arm.html', 'utf8')),
   __WEB_BUILD__: String(web),
   __TELEMETRY_WORKLET_SOURCE__: JSON.stringify(worklet.outputFiles[0].text),
   __CITY_TERRAIN_WORKER__: JSON.stringify(cityWorker.outputFiles[0].text),
@@ -548,6 +551,11 @@ let html = fs
       .join('\n')
   )
   .replace('__XUNTIAN_UI__', () => fs.readFileSync('src/xuntian-scope.html', 'utf8'))
+  .replace('__GUESTBOOK_STYLES__', () =>
+    split
+      ? '<link rel="stylesheet" href="' + publish('src/guestbook.css') + '">'
+      : '<style>' + fs.readFileSync('src/guestbook.css', 'utf8') + '</style>'
+  )
   .replace('__HELP_CSS__', () => fs.readFileSync('src/help.css', 'utf8'))
   .replace('__HELP_UI__', () => fs.readFileSync('src/help.html', 'utf8'))
   .replace('__MUSIC_CSS__', () => fs.readFileSync('src/music.css', 'utf8'))

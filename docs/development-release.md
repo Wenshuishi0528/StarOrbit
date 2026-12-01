@@ -1,6 +1,6 @@
 # 开发、发布与维护
 
-适用版本：v1.75。作者：Wenshuishi。发布渠道核对日期：2026-11-10。
+适用版本：v1.84。作者：Wenshuishi。发布渠道核对日期：2026-11-10。
 
 ## 公开源码与统一发布
 
@@ -26,7 +26,7 @@ v1.45 使用原始源码仓库的 Pages 工作流，配置为 workflow；在 CI 
 
 Windows 本机的专业版和普通版共用当前星轨源码根。单文件构建会产生可直接双击的 `StarOrbitPro.html`，拆分构建在各自输出目录提供同名入口。桌面「星轨专业版」指向本仓库单文件，本机服务的专业版地址为 `http://127.0.0.1:8771/StarOrbitPro.html`。两种打开方式均可运行内置湖泊观测算例和空间站星历算例。命令行、数值对照与浏览器验收见[工程接口](formats.md#专业版任务与结果)和[验证记录](verification.md#v169-观测与数传)。
 
-2026-11-09整理后，`/Users/apple/Documents/Codex/Tiangong-Orbit-Simulator`同时作为唯一源码根与已安装桌面运行根。桌面启动器配置root指向这里，本机地址继续使用`http://127.0.0.1:8771/StarOrbit.html`，保留同一origin的浏览器设置和缓存。`dist-local`由该根的`serve.py`优先提供，不再同步整套工程到3D打印目录。
+2026-11-09整理后，`~/Documents/Codex/Tiangong-Orbit-Simulator`同时作为唯一源码根与已安装桌面运行根。桌面启动器配置root指向这里，本机地址继续使用`http://127.0.0.1:8771/StarOrbit.html`，保留同一origin的浏览器设置和缓存。`dist-local`由该根的`serve.py`优先提供，不再同步整套工程到3D打印目录。
 
 历史展示工作副本保留在`publish/public`，保留独立`.git`与私有归档remote，并在主仓库`.gitignore`中排除整个`publish`。正常发布由原始仓库的工作流构建与部署`dist`，不再同步到归档副本。
 
@@ -127,7 +127,7 @@ node tests/web-build.mjs dist
 
 每批已授权修改遵守仓库 `AGENTS.md`：版本只递增一次，同时更新 package.json 的 version/displayVersion、package-lock.json 项目版本、README 当前版本及构建页面版本；CHANGELOG 顶部保留简短中英总结，详细证据放稳定文档或版本记录。
 
-显示版本 v1.75 对应包版本 `1.0.75`。构建从 package.json 读取两者。使用手册和现行工程文档标明适用版本，已归档历史说明保留原版次。
+显示版本 v1.84 对应包版本 `1.0.84`。构建从 package.json 读取两者。使用手册和现行工程文档标明适用版本，已归档历史说明保留原版次。
 
 本地版本递增不自动代表已上线或已发布下载包。记录中应分别说明源码、本机运行、网页版和 Release 的已核验状态。检查失败或未执行时保留明确结果，不把“准备发布”写成“正式发布”。
 

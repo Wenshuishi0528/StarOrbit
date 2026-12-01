@@ -28,7 +28,12 @@ export class SolarTracker {
     this.api.model.updateMatrixWorld(true);
     for (const [id, g] of Object.entries(groups)) {
       const moving = new Set();
-      for (const root of [rig[id].roll, rig[id].left, rig[id].right])
+      for (const root of [
+        rig[id].roll,
+        rig[id].left,
+        rig[id].right,
+        g.getObjectByName('ARM_' + this.api.types?.[id]),
+      ])
         root?.traverse((o) => {
           if (o.isMesh) moving.add(o);
         });

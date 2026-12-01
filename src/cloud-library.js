@@ -168,7 +168,7 @@ export class CloudLibrary {
     const query = month + '|' + date,
       previous = this.catalogs.get(query);
     this.catalog = {
-      ...(previous || { items: [], dates: [] }),
+      ...(previous || { items: [], dates: this.catalog.month === month ? this.catalog.dates : [] }),
       month,
       date,
       state: 'checking',
@@ -218,10 +218,17 @@ export class CloudLibrary {
     let failures = 0;
     const poll = async () => {
       try {
-        const data = await cloudJSON(
-          'coverage?' + new URLSearchParams({ month, ...(date ? { date } : {}) }),
-          { signal: controller.signal }
-        );
+        const coverage = (month, date) =>
+          cloudJSON('coverage?' + new URLSearchParams({ month, ...(date ? { date } : {}) }), {
+            signal: controller.signal,
+          });
+        const snapshots = this.catalog.legacyMonths
+          ? await Promise.all(this.catalog.legacyMonths.map((m) => coverage(m, '')))
+          : [await coverage(month, date)];
+        const data = {
+          items: snapshots.flatMap((s) => s.items || []),
+          coverageStatus: snapshots[0]?.coverageStatus,
+        };
         if (
           controller.signal.aborted ||
           this.coverageController !== controller ||

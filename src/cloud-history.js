@@ -232,10 +232,7 @@ export function mountCloudHistory(w) {
     if (view === 'catalog' && catalog.month === month.value) {
       const choices = JSON.stringify(catalog.dates || []);
       if (day.dataset.choices !== choices) {
-        const value = day.value;
-        day.replaceChildren(new Option(t('最近发布'), ''));
-        for (const date of catalog.dates || []) day.add(new Option(date, date));
-        day.value = [...day.options].some((o) => o.value === value) ? value : '';
+        setDateOptions(catalog.dates);
         day.dataset.choices = choices;
       }
     }
@@ -277,7 +274,10 @@ export function mountCloudHistory(w) {
     retryButton.hidden =
       !['error', 'cancelled'].includes(task.state) || (!task.date && !quickSources[task.provider]);
     taskView.hidden = task.state !== 'ready';
-    const remote = view === 'catalog' && catalog.month === month.value ? catalog.items : [];
+    const remote =
+      view === 'catalog' && catalog.month === month.value && catalog.date === day.value
+        ? catalog.items
+        : [];
     const published = new Map(remote.map((r) => [versionKey(r), r]));
     rows = quick
       ? []
@@ -290,7 +290,6 @@ export function mountCloudHistory(w) {
                 ? !!(r.record || r.diskRecord)
                 : published.has(versionKey(r)) &&
                   r.provider === 'satcorps' &&
-                  (!day.value || new Date(r.time).toISOString().slice(0, 10) === day.value) &&
                   (coverageFilter.value !== 'global' || nasaMostlyGlobal(rowMeta(r))))
         );
     if (!rows.some((r) => r.key === selectedKey))
@@ -512,6 +511,20 @@ export function mountCloudHistory(w) {
     listSignature = '';
     render();
   }
+  function setDateOptions(dates = []) {
+    const value = day.value;
+    day.replaceChildren();
+    for (const [key, label] of [
+      ['', '最近发布'],
+      ['last-1', '最近一天'],
+      ['last-3', '最近三天'],
+      ['last-7', '最近一周'],
+    ]) {
+      day.add(new Option(t(label), key));
+    }
+    for (const date of dates) day.add(new Option(date, date));
+    day.value = [...day.options].some((o) => o.value === value) ? value : '';
+  }
   function refresh(force = false) {
     if (!dialog) create();
     if (force && previewError) previewKey = null;
@@ -709,7 +722,7 @@ export function mountCloudHistory(w) {
     label = node('label', filters, '可用日期');
     day = node('select', label);
     day.id = 'historyDate';
-    day.add(new Option(t('最近发布'), ''));
+    setDateOptions();
     label = node('label', filters, '覆盖筛选');
     coverageFilter = node('select', label);
     coverageFilter.id = 'historyCoverageFilter';
@@ -816,7 +829,8 @@ export function mountCloudHistory(w) {
     );
     remove.id = 'historyRemove';
     month.onchange = () => {
-      day.replaceChildren(new Option(t('最近发布'), ''));
+      day.value = '';
+      setDateOptions();
       delete day.dataset.choices;
       refresh();
     };
@@ -838,6 +852,7 @@ export function mountCloudHistory(w) {
   const unsubscribe = library.subscribe(render),
     unlanguage = onLanguageChange(() => {
       listSignature = '';
+      if (day) delete day.dataset.choices;
       render();
     });
   return {

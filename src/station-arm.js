@@ -1,0 +1,1204 @@
+import { Box3, DirectionalLight, MathUtils, Quaternion, Raycaster, Vector3 } from 'three';
+import { onLanguageChange, t } from './i18n.js';
+import { VIEW_UNITS_PER_METRE } from './missions.js';
+import { ARM_MEMORY_KEY } from './station-arm-launcher.js';
+import { jointIndicator } from './station-arm-hardware.js';
+import { connectArmKeys } from './station-arm-keys.js';
+import { createStationArmOperations } from './station-arm-operations.js';
+import { createArmWorkpanel, reasonText } from './station-arm-workpanel.js';
+import {
+  createArmExercise,
+  indicateJoint,
+  readArmRig,
+  stationObstacles,
+} from './station-arm-rig.js';
+
+const titles = { TH: '天和大机械臂', WT: '问天小机械臂' };
+const siteNames = { rack: '相机货架', A: '安装座 A', B: '安装座 B' };
+const jointNames = [
+  '肩部回转',
+  '肩部偏航',
+  '肩部俯仰',
+  '肘部俯仰',
+  '腕部俯仰',
+  '腕部偏航',
+  '腕部回转',
+];
+const modes = {
+  external: 'armExternal',
+  site: 'armSiteView',
+  tool: 'armTool',
+  wrist: 'armWrist',
+  installed: 'armInstalled',
+};
+const delta = (from, to) => Math.max(...to.map((v, i) => Math.abs(v - from[i])));
+const assignText = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+const cleanAngle = (number) =>
+  (Math.abs(number) < 0.025 ? '0' : Number(number.toFixed(1)).toString()) + '°';
+
+function bookmark(camera, controls) {
+  return {
+    position: camera.position.clone(),
+    up: camera.up.clone(),
+    target: controls.target.clone(),
+    fov: camera.fov,
+    zoom: camera.zoom,
+    min: controls.minDistance,
+    max: controls.maxDistance,
+    enabled: controls.enabled,
+  };
+}
+function restoreCamera(camera, controls, saved) {
+  controls.stopMotion();
+  camera.position.copy(saved.position);
+  camera.up.copy(saved.up);
+  camera.fov = saved.fov;
+  camera.zoom = saved.zoom;
+  camera.updateProjectionMatrix();
+  controls.minDistance = saved.min;
+  controls.maxDistance = saved.max;
+  controls.enabled = saved.enabled;
+  controls.target.copy(saved.target);
+  camera.lookAt(controls.target);
+  controls.update();
+}
+
+export function createStationArmWorkspace(sim, launcher, returningChanged) {
+  const { camera, controls, stage, groups, scene } = sim.api;
+  const style = document.createElement('style');
+  style.textContent = __STATION_ARM_STYLE__;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'stationArmWindow';
+  dialog.setAttribute('data-workspace-fullscreen', '');
+  dialog.setAttribute('aria-labelledby', 'armTitle');
+  dialog.innerHTML = __STATION_ARM_PANEL__;
+  document.head.append(style);
+  document.body.append(dialog);
+  const inputs = Object.fromEntries(
+    [...dialog.querySelectorAll('[id]')].map((node) => [node.id, node])
+  );
+  const marker = inputs.armMarker,
+    reticle = inputs.armReticle,
+    viewport = inputs.armViewport;
+  const rigs = new Map(),
+    exercises = new Map();
+  const worklight = new DirectionalLight(0xe0f1ff, 2.2),
+    ring = jointIndicator();
+  const tempQ = new Quaternion(),
+    forward = new Vector3(),
+    point = new Vector3(),
+    up = new Vector3();
+  const outside = new Vector3(0.12, -0.23, 1).normalize(),
+    previousToolCenter = new Vector3(),
+    previousSiteCenter = new Vector3();
+  const markerRay = new Raycaster(),
+    markerHits = [],
+    markerPosition = new Vector3(),
+    markerDirection = new Vector3();
+  markerRay.firstHitOnly = true;
+  let saved = {},
+    task,
+    selected = '',
+    joint = 0,
+    view = 'external',
+    motion = null,
+    afterRelease = null,
+    before,
+    placeholder,
+    active = false,
+    paused = false,
+    lastPinUpdate = -Infinity,
+    opsSignature = '',
+    lastRead = -Infinity,
+    outdoor = null,
+    notice = '',
+    noticeParams = {},
+    noticeError = false;
+  try {
+    saved = JSON.parse(localStorage.getItem(ARM_MEMORY_KEY)) || {};
+  } catch {}
+  if (typeof saved !== 'object' || Array.isArray(saved)) saved = {};
+  const operations = createStationArmOperations({
+    groups,
+    rigs,
+    exercise,
+    saved: saved.$operations,
+  });
+  const storedJob = saved.$operations?.job;
+  let returning = ['park', 'park-all'].includes(storedJob?.verb) || !!storedJob?.parkRequest;
+  if (returning) returningChanged(true);
+  const work = createArmWorkpanel(inputs, operations, rigs, (id) => sim.api.instanceName(id));
+  const jointButtons = jointNames.map((key, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const label = document.createElement('strong');
+    label.textContent = 'J' + (index + 1);
+    const value = document.createElement('small');
+    button.append(label, value);
+    button.onclick = () => chooseJoint(index);
+    inputs.armJointStrip.append(button);
+    return button;
+  });
+  const hardwareChanged = () => {
+    sim.shadowCache.dirty = true;
+  };
+  function setTraining(id, enabled) {
+    if (operations.training(id) === enabled) return;
+    operations.setTraining(id, enabled);
+    sim.tracker.rebuild();
+    hardwareChanged();
+  }
+  function save() {
+    for (const [id, value] of exercises) saved[id] = value.snapshot();
+    saved.$operations = operations.snapshot();
+    try {
+      localStorage.setItem(ARM_MEMORY_KEY, JSON.stringify(saved));
+    } catch {}
+  }
+  function rebuild() {
+    let removed = false;
+    for (const [id, rig] of rigs) {
+      if (groups[id] === rig.group) continue;
+      if (active && id === selected) close();
+      exercises.get(id)?.dispose();
+      exercises.delete(id);
+      rigs.delete(id);
+      delete saved[id];
+      removed = true;
+    }
+    for (const [id, group] of Object.entries(groups)) {
+      if (rigs.has(id)) continue;
+      const rig = readArmRig(group, sim.api.types[id]);
+      if (!rig) continue;
+      rigs.set(id, rig);
+      if (saved[id]?.type === rig.type) exercise(id);
+    }
+    const obstacles = stationObstacles(groups, sim.api.rig);
+    for (const value of exercises.values()) value.setObstacles(obstacles);
+    operations.rebuild();
+    if (removed) save();
+    if (active) {
+      work.change(selected, work.mode);
+      refresh();
+    }
+  }
+  function exercise(id) {
+    if (!exercises.has(id)) {
+      const rig = rigs.get(id);
+      exercises.set(id, createArmExercise(rig, saved[id], stationObstacles(groups, sim.api.rig)));
+      if (sim.capabilities.solarArrays) {
+        sim.tracker.rebuild();
+        sim.dirty = true;
+      }
+    }
+    return exercises.get(id);
+  }
+  function choose(id) {
+    if (!rigs.has(id)) return false;
+    keys.release();
+    afterRelease = null;
+    if (task) {
+      if (!task.rig.terminal) task.updateGrip(1);
+      save();
+    }
+    if (selected && selected !== id) setTraining(selected, false);
+    selected = id;
+    task = exercise(id);
+    joint = 0;
+    motion = null;
+    notice = '';
+    outdoor = null;
+    inputs.armSelect.value = id;
+    const state = operations.state(id);
+    work.change(
+      id,
+      work.mode === 'payload' && state.cameraAvailable === false ? 'surface' : work.mode
+    );
+    setView('external', true);
+    indicateJoint(ring, task.rig.joints[joint], task.rig.type);
+    refresh();
+    return true;
+  }
+  function training() {
+    return work.mode === 'payload' && operations.training(selected);
+  }
+  function frame() {
+    const pair = work.mode === 'pair' ? [work.pairId(), work.peer()] : [];
+    const root = (rigs.get(pair[0]) || task.rig).root;
+    const direction = outside.clone().applyQuaternion(root.getWorldQuaternion(tempQ));
+    const right = new Vector3(0, 1, 0).applyQuaternion(tempQ).cross(direction).normalize();
+    up.crossVectors(direction, right).normalize();
+    const points = training()
+      ? task.framePoints.map((local) => local.clone().applyMatrix4(root.matrixWorld))
+      : work.mode === 'surface'
+        ? work.catalog.map((site) => site.object.getWorldPosition(new Vector3()))
+        : [];
+    if (!training()) {
+      for (const [id, rig] of rigs) {
+        if (id === selected || pair.includes(id)) {
+          for (const { node } of rig.joints) points.push(node.getWorldPosition(new Vector3()));
+          points.push(
+            rig.tip.getWorldPosition(new Vector3()),
+            rig.baseTip.getWorldPosition(new Vector3())
+          );
+        }
+      }
+      const rack = pair.length && root.getObjectByName('CSS_COUPLER_DOCK');
+      if (rack) points.push(rack.getWorldPosition(new Vector3()));
+    }
+    const projected = new Box3(),
+      dots = points.map((world) => {
+        const dot = new Vector3(world.dot(right), world.dot(up), world.dot(direction));
+        projected.expandByPoint(dot);
+        return dot;
+      });
+    const mid = projected.getCenter(new Vector3());
+    const center = right
+      .clone()
+      .multiplyScalar(mid.x)
+      .addScaledVector(up, mid.y)
+      .addScaledVector(direction, mid.z);
+    const tanY = Math.tan(MathUtils.degToRad(camera.fov / 2)),
+      tanX = tanY * camera.aspect;
+    const margin = 0.48 * VIEW_UNITS_PER_METRE;
+    const distance =
+      Math.max(
+        ...dots.map(
+          (v) =>
+            v.z -
+            mid.z +
+            Math.max(
+              (Math.abs(v.x - mid.x) + margin) / tanX,
+              (Math.abs(v.y - mid.y) + margin) / tanY
+            )
+        )
+      ) * 1.16;
+    camera.up.copy(up);
+    controls.target.copy(center);
+    camera.position.copy(center).addScaledVector(direction, distance);
+    controls.minDistance = 0.6 * VIEW_UNITS_PER_METRE;
+    controls.maxDistance = Math.max(before.camera.max, distance * 5);
+    controls.stopMotion();
+    controls.update();
+  }
+  function frameTool(center, scale, tool) {
+    const rig = rigs.get(tool.armId);
+    const distance = ((rig.type === 'WT' ? 2.8 : 1.85) * scale) / Math.min(1, camera.aspect);
+    const wristMeshes = new Set();
+    const shoulder = tool.workingEnd === 'shoulder';
+    (shoulder ? rig.root : rig.joints[6].node).traverse((node) => {
+      if (node.isMesh && (!shoulder || /base|shoulder_terminal|shoulder_roll/i.test(node.name)))
+        wristMeshes.add(node);
+    });
+    exercises.get(tool.armId)?.payload?.object.traverse((node) => wristMeshes.delete(node));
+    // In the parked pose the open face points at the hull. Try oblique views on
+    // both sides and check the actual rendered meshes before placing the camera.
+    const eye = new Vector3(),
+      axis = new Vector3(0, 0, 1).applyQuaternion(tempQ);
+    let best = -1;
+    markerRay.near = 0.014;
+    markerRay.far = distance + 0.75 * scale;
+    for (const z of [-0.72, -0.14, 0.45]) {
+      for (const [x, y] of [
+        [-1, 0.38],
+        [1, 0.38],
+        [-0.38, -1],
+        [0.38, 1],
+      ]) {
+        eye.set(x, y, z).normalize().applyQuaternion(tempQ).multiplyScalar(distance).add(center);
+        let visible = 0;
+        for (const offset of [0, -0.16, 0.2]) {
+          markerDirection
+            .copy(center)
+            .addScaledVector(axis, offset * scale)
+            .sub(eye)
+            .normalize();
+          markerRay.set(eye, markerDirection);
+          markerHits.length = 0;
+          markerRay.intersectObjects(sim.tracker.meshes, false, markerHits);
+          if (wristMeshes.has(markerHits[0]?.object)) visible++;
+        }
+        if (visible > best) {
+          best = visible;
+          camera.position.copy(eye);
+        }
+        if (visible === 3) return;
+      }
+    }
+  }
+  function followTool(reset = false) {
+    const tool = operations.tool(selected);
+    const { tip } = tool;
+    const type = rigs.get(tool.armId).type;
+    const scale = (type === 'TH' ? 1 : 0.68) * VIEW_UNITS_PER_METRE;
+    tip.getWorldPosition(point);
+    tip.getWorldQuaternion(tempQ);
+    // Aim just behind the mating plane so both the rim and the wrist housing stay in frame.
+    point.add(forward.set(0, 0, 0.18 * scale).applyQuaternion(tempQ));
+    if (reset) {
+      frameTool(point, scale, tool);
+      camera.up.set(0, 1, 0).applyQuaternion(tempQ);
+      controls.target.copy(point);
+      controls.minDistance = 0.46 * scale;
+      controls.maxDistance = 8 * scale;
+    } else {
+      forward.subVectors(point, previousToolCenter);
+      camera.position.add(forward);
+      controls.target.add(forward);
+    }
+    previousToolCenter.copy(point);
+    controls.update();
+  }
+  function followSite(reset = false) {
+    const site = work.target();
+    if (!site) return;
+    site.object.getWorldPosition(point);
+    if (reset) {
+      site.object.getWorldQuaternion(tempQ);
+      const scale = VIEW_UNITS_PER_METRE * (site.family === 'large' ? 1 : 0.7);
+      const distance = (2.05 * scale) / Math.min(1, camera.aspect);
+      const meshes = new Set();
+      site.object.traverse((node) => {
+        if (node.isMesh) meshes.add(node);
+      });
+      const eye = new Vector3(),
+        sample = new Vector3();
+      let best = -1;
+      markerRay.near = 0.014;
+      markerRay.far = distance + scale;
+      // A folded boom can sit directly above a fixture. Prefer a view of its
+      // capture face before falling back to the outward normal.
+      for (const [x, y, z] of [
+        [0.33, 0.28, 1],
+        [0.75, 0, 0.66],
+        [-0.75, 0, 0.66],
+        [0, 0.82, 0.58],
+        [0, -0.82, 0.58],
+        [1, 0, 0.29],
+        [-1, 0, 0.29],
+      ]) {
+        forward.set(x, y, z).normalize().applyQuaternion(tempQ);
+        eye.copy(point).addScaledVector(forward, distance);
+        let score = 0;
+        for (const [dx, dy] of [
+          [0, 0],
+          [-0.18, 0],
+          [0.18, 0],
+          [0, -0.18],
+          [0, 0.18],
+        ]) {
+          sample
+            .set(dx * scale, dy * scale, 0)
+            .applyQuaternion(tempQ)
+            .add(point);
+          markerRay.set(eye, markerDirection.subVectors(sample, eye).normalize());
+          markerHits.length = 0;
+          markerRay.intersectObjects(sim.tracker.meshes, false, markerHits);
+          if (meshes.has(markerHits[0]?.object)) score++;
+        }
+        if (score > best) {
+          best = score;
+          camera.position.copy(eye);
+        }
+        if (score === 5 || !meshes.size) break;
+      }
+      camera.up.set(0, 1, 0).applyQuaternion(tempQ);
+      controls.target.copy(point);
+      controls.minDistance = 0.35 * VIEW_UNITS_PER_METRE;
+      controls.maxDistance = 12 * VIEW_UNITS_PER_METRE;
+    } else {
+      forward.subVectors(point, previousSiteCenter);
+      camera.position.add(forward);
+      controls.target.add(forward);
+    }
+    previousSiteCenter.copy(point);
+    controls.update();
+  }
+  function setView(mode, reframe = false) {
+    if (mode === 'installed' && (!training() || !['A', 'B'].includes(task.payloadAt))) return;
+    if (mode !== view) keys.release();
+    if (mode === 'site' && (work.mode !== 'surface' || !work.target())) return;
+    if (view === 'external' && active && !reframe && mode !== 'external')
+      outdoor = bookmark(camera, controls);
+    view = mode;
+    camera.zoom = 1;
+    camera.fov = { external: 42, site: 42, tool: 40, wrist: 72, installed: 58 }[mode];
+    camera.updateProjectionMatrix();
+    controls.stopMotion();
+    controls.enabled = mode === 'external' || mode === 'tool' || mode === 'site';
+    if (mode === 'external') {
+      if (outdoor && !reframe) restoreCamera(camera, controls, outdoor);
+      else frame();
+    } else if (mode === 'site') followSite(true);
+    else if (mode === 'tool') followTool(true);
+    else followCamera();
+    ring.visible = mode === 'external';
+    reticle.hidden = mode !== 'wrist' && mode !== 'installed';
+    inputs.armPointing.hidden = mode !== 'installed';
+    for (const [name, id] of Object.entries(modes))
+      inputs[id].setAttribute('aria-pressed', String(view === name));
+    dialog.dataset.view = mode;
+    inputs.armPilot.hidden = mode !== 'wrist';
+    inputs.armJointKeys.hidden = mode === 'wrist';
+    inputs.armPilotKeys.hidden = mode !== 'wrist';
+    updateReadings();
+    lastPinUpdate = -Infinity;
+  }
+  function followCamera() {
+    const sensor = view === 'wrist' ? operations.tool(selected).wrist : task.payload.sensor;
+    sensor.getWorldPosition(camera.position);
+    sensor.getWorldQuaternion(tempQ);
+    camera.up.set(0, 1, 0).applyQuaternion(tempQ);
+    forward.set(0, 0, -1).applyQuaternion(tempQ);
+    controls.target.copy(camera.position).addScaledVector(forward, VIEW_UNITS_PER_METRE);
+    camera.lookAt(controls.target);
+  }
+  function targetInSight(target) {
+    markerDirection.subVectors(markerPosition, camera.position);
+    const length = markerDirection.length();
+    if (target.getWorldDirection(point).dot(markerDirection) >= 0) return false;
+    markerRay.set(camera.position, markerDirection.normalize());
+    markerRay.near = camera.near;
+    markerRay.far = length - 0.008;
+    // The Tianhe reference marks the axis at the base of a raised optical
+    // stud. Its own visible face is the target. Only objects in front of the
+    // actual surface should suppress its annotation.
+    if (target.children.length) {
+      markerHits.length = 0;
+      markerRay.intersectObject(target, true, markerHits);
+      if (markerHits.length) markerRay.far = markerHits[0].distance - 0.008;
+    }
+    for (const mesh of sim.tracker.meshes) {
+      if (!mesh.visible || mesh === target) continue;
+      markerHits.length = 0;
+      mesh.raycast(markerRay, markerHits);
+      if (markerHits.length) return false;
+    }
+    return true;
+  }
+  function updatePins(wall) {
+    const visible = view === 'external' && work.mode === 'surface';
+    inputs.armSiteMarkers.hidden = !visible;
+    if (!visible || wall - lastPinUpdate < 100) return;
+    lastPinUpdate = wall;
+    const width = viewport.clientWidth;
+    for (const { button, site } of work.pins) {
+      site.object.getWorldPosition(markerPosition);
+      markerPosition.addScaledVector(
+        site.object.getWorldDirection(forward),
+        0.05 * VIEW_UNITS_PER_METRE
+      );
+      point.copy(markerPosition).project(camera);
+      const x = point.x,
+        y = point.y;
+      button.hidden =
+        point.z < -1 ||
+        point.z > 1 ||
+        Math.abs(x) > 0.97 ||
+        Math.abs(y) > 0.96 ||
+        !targetInSight(site.object);
+      if (!button.hidden) {
+        button.toggleAttribute('data-label-left', ((1 - x) * width) / 2 < Math.min(170, width / 2));
+        button.style.left = 50 + 50 * x + '%';
+        button.style.top = 50 - 50 * y + '%';
+      }
+    }
+  }
+  function updateMarker() {
+    if (
+      view === 'installed' ||
+      view === 'tool' ||
+      view === 'site' ||
+      (work.mode !== 'payload' && view !== 'wrist')
+    ) {
+      marker.hidden = true;
+      return;
+    }
+    const target = training()
+      ? task.opticalTarget()
+      : work.mode === 'surface'
+        ? work.target()?.object
+        : null;
+    if (!target) {
+      marker.hidden = true;
+      return;
+    }
+    target.getWorldPosition(markerPosition);
+    point.copy(markerPosition).project(camera);
+    const outside =
+      point.z < -1 || point.z > 1 || Math.abs(point.x) > 0.98 || Math.abs(point.y) > 0.97;
+    const left = 50 + point.x * 50,
+      top = 50 - point.y * 50;
+    marker.hidden = outside || !targetInSight(target);
+    if (!marker.hidden) {
+      marker.style.left = left + '%';
+      marker.style.top = top + '%';
+      assignText(
+        marker.lastElementChild,
+        work.mode === 'surface'
+          ? t(work.target().label)
+          : t(view === 'wrist' ? '对准标靶' : siteNames[task.targetKey()])
+      );
+    }
+  }
+  function show(key = '', error = false, params = {}) {
+    notice = key;
+    noticeParams = params;
+    noticeError = error;
+    updateReadings();
+  }
+  function showObstruction(blocker = task.blockedMesh) {
+    const ancestors = new Set();
+    for (let node = blocker; node; node = node.parent) ancestors.add(node);
+    dialog.dataset.obstruction = [...ancestors]
+      .map((node) => node.name)
+      .filter(Boolean)
+      .reverse()
+      .join('/');
+    for (const [id, group] of Object.entries(groups)) {
+      if (!ancestors.has(group)) continue;
+      const module = sim.api.instanceName(id);
+      const wings = sim.api.rig[id];
+      const wing = ancestors.has(wings?.left)
+        ? '左翼板'
+        : ancestors.has(wings?.right)
+          ? '右翼板'
+          : '';
+      const fixture = [...ancestors]
+        .map((node) => /^StationArmFixture_(rack|A|B)$/.exec(node.name)?.[1])
+        .find(Boolean);
+      if (wing)
+        show('受到{module}的{wing}阻挡。退出作业，在「太阳翼控制」调整翼板后重试。', true, {
+          module,
+          wing: t(wing),
+        });
+      else if ([...ancestors].some((node) => node.name === 'CSS_COUPLER_RACK'))
+        show('转接件悬挂架挡住了当前路径。请调整姿态后重试。', true);
+      else if (fixture)
+        show('受到{module}的{fixture}阻挡。请调整姿态后重试。', true, {
+          module,
+          fixture: t(siteNames[fixture]),
+        });
+      else if ([...ancestors].some((node) => /^ARM_(TH|WT)(_MOBILE)?$/.test(node.name)))
+        show('受到{module}机械臂阻挡。请调整姿态后重试。', true, { module });
+      else show('机械臂接近{module}的舱体。请调整关节后重试。', true, { module });
+      return;
+    }
+    show('接近舱体或太阳翼，运动已停止。', true);
+  }
+  function refresh() {
+    for (const el of dialog.querySelectorAll('[data-copy]')) assignText(el, t(el.dataset.copy));
+    for (const el of dialog.querySelectorAll('[data-label]'))
+      el.setAttribute('aria-label', t(el.dataset.label));
+    dialog.querySelector('.arm-view-actions').setAttribute('aria-label', t('视角选择'));
+    const options = [...rigs].map(([id, rig]) => {
+      const duplicate = [...rigs.values()].filter((r) => r.type === rig.type).length > 1;
+      return new Option(
+        t(titles[rig.type]) + (duplicate ? ' · ' + sim.api.instanceName(id) : ''),
+        id
+      );
+    });
+    inputs.armSelect.replaceChildren(...options);
+    inputs.armSelect.value = selected;
+    inputs.armJoint.replaceChildren(
+      ...jointNames.map((key, i) => new Option('J' + (i + 1) + ' · ' + t(key), String(i)))
+    );
+    inputs.armJoint.value = String(joint);
+    jointButtons.forEach((button, i) => {
+      button.setAttribute('aria-label', 'J' + (i + 1) + ' · ' + t(jointNames[i]));
+      button.title = t(jointNames[i]);
+      button.setAttribute('aria-pressed', String(i === joint));
+    });
+    const destinationKeys = task.payloadAt === 'held' ? ['A', 'B'] : [task.payloadAt];
+    inputs.armTarget.replaceChildren(
+      ...destinationKeys.map((key) => new Option(t(siteNames[key]), key))
+    );
+    inputs.armTarget.value = task.targetKey();
+    inputs.armTarget.disabled = !!task.transfer || task.payloadAt !== 'held';
+    const entry = task.rig.joints[joint];
+    inputs.armAngle.min = entry.min;
+    inputs.armAngle.max = entry.max;
+    inputs.armTraining.checked = training();
+    inputs.armCargoControls.hidden = !training();
+    inputs.armReset.hidden = !training();
+    inputs.armInstalled.hidden = !training();
+    inputs.armInstalled.disabled =
+      !training() || !!task.transfer || !['A', 'B'].includes(task.payloadAt);
+    const stageKey =
+      task.payloadAt === 'rack'
+        ? '对准货架上的相机，然后捕获。'
+        : task.payloadAt === 'held'
+          ? '选择安装座，将相机送入接口。'
+          : '相机已锁定。可切换到舱外相机查看。';
+    assignText(inputs.armHint, t(stageKey));
+    assignText(
+      inputs.armAction,
+      t(
+        task.payloadAt === 'rack'
+          ? '捕获相机'
+          : task.payloadAt === 'held'
+            ? '锁定并释放'
+            : '重新捕获'
+      )
+    );
+    inputs.armPan.value = task.pan;
+    inputs.armTilt.value = task.tilt;
+    for (const id of ['armPan', 'armTilt'])
+      assignText(inputs[id].nextElementSibling, cleanAngle(Number(inputs[id].value)));
+    dialog.dataset.arm = selected;
+    dialog.dataset.job = work.mode;
+    dialog.dataset.payload = task.payloadAt;
+    updateReadings();
+  }
+  function updateReadings() {
+    if (!task) return;
+    const state = operations.state(selected);
+    const transferring = !!task.transferPhase;
+    const moving = !!motion || !!state.busy || transferring;
+    const locked = paused || moving;
+    const field = work.read(state, locked);
+    const cargo = training();
+    const measurement = cargo ? task.metrics() : field.metrics;
+    const { metres, degrees, aligned, seated } = measurement || {};
+    inputs.armContact.hidden = view !== 'wrist' || !(seated ?? aligned);
+    assignText(
+      inputs.armDistance,
+      !Number.isFinite(metres)
+        ? '—'
+        : metres < 0.1
+          ? Number((metres * 1000).toFixed(1)) + ' mm'
+          : metres < 1
+            ? Math.round(metres * 100) + ' cm'
+            : metres.toFixed(2) + ' m'
+    );
+    assignText(
+      inputs.armError,
+      Number.isFinite(degrees)
+        ? degrees < 1
+          ? Number(degrees.toFixed(2)) + '°'
+          : cleanAngle(degrees)
+        : '—'
+    );
+    assignText(inputs.armDegrees, cleanAngle(task.angles[joint]));
+    inputs.armAngle.value = task.angles[joint];
+    const partnerGripped = state.combined && !!operations.state(state.partner).contact;
+    const jogLocked = paused || transferring || !!state.busy || !!state.contact || partnerGripped;
+    inputs.armAngle.disabled = jogLocked;
+    inputs.armMinus.disabled = jogLocked || task.angles[joint] <= task.rig.joints[joint].min;
+    inputs.armPlus.disabled = jogLocked || task.angles[joint] >= task.rig.joints[joint].max;
+    jointButtons.forEach((button, i) =>
+      assignText(button.lastElementChild, cleanAngle(task.angles[i]))
+    );
+    inputs.armAction.disabled = locked || state.cameraAvailable === false || !aligned;
+    inputs.armAlign.disabled =
+      paused || !!state.busy || transferring || state.cameraAvailable === false;
+    if (view === 'wrist') {
+      const tool = operations.tool(selected);
+      inputs.armDeploy.hidden = !tool?.needsDeploy;
+      inputs.armDeploy.disabled = locked;
+      const blocked = locked || tool?.needsDeploy || !tool?.canMove;
+      for (const button of inputs.armPilot.querySelectorAll('[data-pilot]'))
+        button.disabled = blocked;
+    }
+    inputs.armReset.disabled = locked || state.cameraAvailable === false;
+    inputs.armPause.disabled = !moving && !paused && view !== 'wrist';
+    inputs.armPause.setAttribute('aria-pressed', String(paused));
+    assignText(inputs.armPause.lastElementChild, t(paused ? '继续运动' : '暂停运动'));
+    assignText(inputs.armAlign, t(motion ? '停止对位' : '辅助对位'));
+    const alignment = seated
+      ? '已对准，可执行操作。'
+      : aligned
+        ? '已进入对位范围，执行操作时会微调关节。'
+        : '';
+    const status = cargo
+      ? state.cameraAvailable === false
+        ? '相机工装位于初始工位。返回初始停泊位后可搬运。'
+        : alignment
+      : reasonText(field.reason) ||
+        (state.contact
+          ? '两端已锁定。'
+          : state.combined
+            ? '组合接口已锁定。'
+            : state.atHome
+              ? view === 'wrist'
+                ? '先展开机械臂，再用镜头方向驾驶。'
+                : '当前已在初始停泊位。'
+              : '');
+    const message = paused
+      ? '运动已暂停。'
+      : task.transferPhase ||
+        (state.busy ? reasonText(state.phase) : motion ? '机械臂正在移动。' : notice || status);
+    assignText(inputs.armNotice, t(message, noticeParams));
+    inputs.armNotice.toggleAttribute('data-error', !!notice && noticeError);
+    dialog.dataset.motion = paused
+      ? 'paused'
+      : motion || state.busy
+        ? 'moving'
+        : transferring
+          ? 'operating'
+          : 'idle';
+    dialog.dataset.phase = state.phase || '';
+    dialog.dataset.parked = String(!!state.atHome);
+    dialog.dataset.training = String(training());
+    dialog.dataset.combined = String(!!state.combined);
+  }
+  function stop() {
+    motion = null;
+    updateReadings();
+  }
+  function animateTo(goal, captureOnArrival = false) {
+    const path = task.plan(goal, captureOnArrival ? 1e-5 : 0.01);
+    if (!path) {
+      stop();
+      showObstruction();
+      return;
+    }
+    notice = '';
+    noticeError = false;
+    motion = path.length ? { path, from: [...task.angles], elapsed: 0, captureOnArrival } : null;
+    if (motion) viewport.focus({ preventScroll: true });
+    if (!motion && captureOnArrival) operateTerminal();
+    updateReadings();
+  }
+  function advance(dt) {
+    if (!motion) return;
+    const { path, from } = motion,
+      goal = path[0];
+    motion.elapsed += dt;
+    const duration = Math.max(0.22, delta(from, goal) / 55);
+    const time = Math.min(motion.elapsed / duration, 1),
+      smooth = time * time * (3 - 2 * time);
+    if (!task.move(from.map((n, i) => n + (goal[i] - n) * smooth))) {
+      stop();
+      showObstruction();
+      save();
+      return;
+    }
+    hardwareChanged();
+    if (time === 1) {
+      path.shift();
+      if (path.length) {
+        motion.from = [...task.angles];
+        motion.elapsed = 0;
+      } else {
+        const captureOnArrival = motion.captureOnArrival;
+        stop();
+        if (captureOnArrival) operateTerminal();
+        save();
+        sim.tracker.refreshPose(selected);
+      }
+    }
+  }
+  function chooseJoint(index) {
+    if (!task || !Number.isInteger(index) || !task.rig.joints[index]) return;
+    keys.release();
+    afterRelease = null;
+    joint = index;
+    indicateJoint(ring, task.rig.joints[joint], task.rig.type);
+    refresh();
+  }
+  function afterUnberth(action) {
+    const outcome = operations.command(selected, 'unberth');
+    if (outcome.ok) afterRelease = { id: selected, action };
+    result(outcome);
+    return outcome.ok;
+  }
+  function manual(value, relative = false) {
+    if (!Number.isFinite(value) || !active || paused || task.transferPhase) return false;
+    const state = operations.state(selected);
+    if (state.busy || state.contact || (state.combined && operations.state(state.partner).contact))
+      return false;
+    if (operations.tool(selected).needsDeploy) {
+      const change = value - task.angles[joint];
+      return afterUnberth(() => manual(relative ? task.angles[joint] + change : value));
+    }
+    motion = null;
+    const next = [...task.angles];
+    const { min, max } = task.rig.joints[joint];
+    next[joint] = MathUtils.clamp(value, min, max);
+    if (next[joint] === task.angles[joint]) return false;
+    if (!task.move(next)) {
+      showObstruction();
+      return false;
+    }
+    hardwareChanged();
+    sim.tracker.refreshPose(selected);
+    if (state.partner) sim.tracker.refreshPose(state.partner);
+    show();
+    return true;
+  }
+  function result(outcome) {
+    keys.release();
+    if (!outcome?.ok) {
+      if (outcome?.reason === 'obstructed' && (outcome.blocker || task.blockedMesh))
+        showObstruction(outcome.blocker || task.blockedMesh);
+      else show(reasonText(outcome?.reason), true);
+    } else {
+      delete dialog.dataset.obstruction;
+      notice = '';
+      if (operations.busy) viewport.focus({ preventScroll: true });
+      hardwareChanged();
+      refresh();
+    }
+    save();
+  }
+  function selectMode(mode) {
+    keys.release();
+    if (mode === work.mode) return;
+    afterRelease = null;
+    if (motion) stop();
+    notice = '';
+    outdoor = null;
+    if (work.mode === 'payload') setTraining(selected, false);
+    work.change(selected, mode);
+    setView('external', true);
+    hardwareChanged();
+    refresh();
+  }
+  function togglePause() {
+    if (inputs.armPause.disabled) return;
+    keys.release();
+    paused = !paused;
+    if (paused) operations.stop();
+    else operations.resume();
+    updateReadings();
+    save();
+  }
+  function open(id) {
+    if (!sim.capabilities.assembly || sim.missions?.busy || sim.sceneBusy) return false;
+    if (active) return choose(rigs.has(id) ? id : selected);
+    rebuild();
+    const wanted = [id, selected, 'TH', ...rigs.keys()].find((key) => rigs.has(key));
+    if (!wanted) {
+      sim.api.toast('当前组合没有可操作的机械臂。');
+      return false;
+    }
+    exercise(wanted);
+    paused = !!operations.state(wanted).paused;
+    work.change(wanted, 'surface');
+    dialog.showModal();
+    before = {
+      camera: bookmark(camera, controls),
+      overview: bookmark(sim.spaceCamera, sim.orbitControls),
+      mode: sim.view,
+      paused: sim.paused,
+      skyFrame: sim.mainSkyFrame,
+    };
+    sim.mainSkyFrame = null;
+    sim.mainFlight?.suspend();
+    sim.setView('follow');
+    active = true;
+    placeholder = document.createComment('station preview');
+    stage.replaceWith(placeholder);
+    viewport.append(stage);
+    scene.add(worklight, worklight.target, ring);
+    sim.api.resize();
+    try {
+      choose(wanted);
+    } catch (error) {
+      close();
+      throw error;
+    }
+    launcher.setAttribute('aria-expanded', 'true');
+    viewport.focus({ preventScroll: true });
+    return true;
+  }
+  function close() {
+    if (!active) return;
+    afterRelease = null;
+    keys.close();
+    setTraining(selected, false);
+    operations.hideTraining();
+    hardwareChanged();
+    if (!operations.state(selected).busy) paused = false;
+    motion = null;
+    if (task && !task.rig.terminal) task.updateGrip(1);
+    save();
+    ring.removeFromParent();
+    worklight.removeFromParent();
+    worklight.target.removeFromParent();
+    active = false;
+    placeholder.replaceWith(stage);
+    if (dialog.open) dialog.close();
+    sim.setView(before.mode);
+    restoreCamera(camera, controls, before.camera);
+    restoreCamera(sim.spaceCamera, sim.orbitControls, before.overview);
+    sim.mainSkyFrame = before.skyFrame;
+    if (sim.mainFlight?.active) {
+      sim.paused = before.paused;
+      sim.timeUI();
+    }
+    sim.api.resize();
+    sim.cameraFocus?.resetAnchor();
+    sim.tracker.refreshPose(selected);
+    launcher.setAttribute('aria-expanded', 'false');
+    launcher.focus({ preventScroll: true });
+  }
+  function tick(wall, dt) {
+    if (!active) return;
+    sim.update(wall);
+    if (!sim.capabilities.assembly || !groups[selected]) {
+      close();
+      return;
+    }
+    const transferActive = !!task.transferPhase;
+    keys.tick(dt);
+    if (!paused) {
+      advance(dt);
+      if (operations.tick(dt)) hardwareChanged();
+      if (returning && !operations.busy) finishReturn();
+      if (afterRelease && !operations.busy) {
+        const { id, action } = afterRelease;
+        afterRelease = null;
+        if (id === selected && !operations.reason && !operations.tool(id).needsDeploy) action();
+      }
+      if (
+        operations.state(selected).phase !== 'securing-camera' &&
+        (!task.rig.terminal || transferActive) &&
+        task.updateGrip(dt)
+      ) {
+        refresh();
+        save();
+        sim.tracker.refreshPose(selected);
+      }
+      if (transferActive) hardwareChanged();
+    }
+    if (ring.visible) indicateJoint(ring, task.rig.joints[joint], task.rig.type);
+    if (view === 'external') controls.update();
+    else if (view === 'tool') followTool();
+    else if (view === 'site') followSite();
+    else followCamera();
+    const distance = camera.position.distanceTo(controls.target);
+    camera.near = view === 'external' ? Math.max(0.01, distance / 150) : 0.014;
+    camera.far = Math.max(3000, distance * 5);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    worklight.position
+      .copy(camera.position)
+      .addScaledVector(camera.up, 0.25 * VIEW_UNITS_PER_METRE);
+    if (view === 'tool') {
+      // Raking light reveals the folds and the step down into the capture ring.
+      forward.setFromMatrixColumn(camera.matrixWorld, 0);
+      worklight.position.addScaledVector(forward, -0.72 * VIEW_UNITS_PER_METRE);
+    }
+    worklight.target.position.copy(controls.target);
+    worklight.visible = inputs.armLight.checked;
+    sim.render();
+    updateMarker();
+    updatePins(wall);
+    if (wall - lastRead > 65) {
+      const state = operations.state(selected);
+      const signature = [
+        selected,
+        state.base,
+        state.contact,
+        state.phase,
+        state.coupler,
+        state.partner,
+        state.busy,
+        state.reason,
+      ].join('|');
+      if (signature !== opsSignature) {
+        opsSignature = signature;
+        if (!state.busy) {
+          for (const id of rigs.keys()) sim.tracker.refreshPose(id);
+          if (state.reason) {
+            if (state.reason === 'obstructed' && state.blocker) showObstruction(state.blocker);
+            else show(reasonText(state.reason), true);
+          }
+          save();
+        }
+        refresh();
+      } else updateReadings();
+      lastRead = wall;
+    }
+  }
+  inputs.armSelect.onchange = () => choose(inputs.armSelect.value);
+  inputs.armTarget.onchange = () => {
+    stop();
+    task.setDestination(inputs.armTarget.value);
+    notice = '';
+    refresh();
+    save();
+  };
+  inputs.armJoint.onchange = () => chooseJoint(Number(inputs.armJoint.value));
+  inputs.armSite.onchange = () => {
+    work.select();
+    notice = '';
+    lastPinUpdate = -Infinity;
+    if (view === 'site') followSite(true);
+    updateReadings();
+  };
+  for (const button of [inputs.armModeSurface, inputs.armModePair, inputs.armModePayload])
+    button.onclick = () => selectMode(button.dataset.mode);
+  inputs.armTraining.onchange = () => {
+    keys.release();
+    afterRelease = null;
+    stop();
+    setTraining(selected, inputs.armTraining.checked);
+    if (view === 'installed' || view === 'external') setView('external', true);
+    hardwareChanged();
+    refresh();
+  };
+  inputs.armDeploy.onclick = () => result(operations.command(selected, 'deploy'));
+  inputs.armFieldAction.onclick = () => result(work.command(false));
+  inputs.armFieldRelease.onclick = () => result(work.command(true));
+  inputs.armPause.onclick = togglePause;
+  inputs.armAlign.onclick = () => {
+    if (motion) {
+      stop();
+      save();
+    } else {
+      const align = () => animateTo(task.rig.poses[task.targetKey()]);
+      if (operations.tool(selected).needsDeploy) afterUnberth(align);
+      else align();
+    }
+  };
+  function operateTerminal() {
+    if (!task.capture()) return;
+    viewport.focus({ preventScroll: true });
+    if (view === 'installed' && (task.payloadAt === 'held' || task.transfer?.to === 'held'))
+      setView('wrist');
+    notice = '';
+    hardwareChanged();
+    refresh();
+    save();
+  }
+  inputs.armAction.onclick = () => {
+    if (motion || task.transfer) return;
+    const { aligned, seated } = task.metrics();
+    if (!aligned) return;
+    if (seated) operateTerminal();
+    else animateTo(task.rig.poses[task.targetKey()], true);
+  };
+  function finishReturn() {
+    returning = false;
+    returningChanged(false);
+    for (const id of rigs.keys()) sim.tracker.refreshPose(id);
+    const message = reasonText(operations.reason) || '双臂已回到初始收纳状态。';
+    if (active) {
+      if (operations.blocker) showObstruction(operations.blocker);
+      else show(message, !!operations.reason);
+    } else sim.api.toast(message);
+    save();
+  }
+  function tickReturn(dt) {
+    if (!returning || active || !sim.capabilities.assembly || sim.sceneBusy || sim.missions?.busy)
+      return;
+    if (operations.tick(dt)) hardwareChanged();
+    if (!operations.busy) finishReturn();
+  }
+  function parkAll() {
+    if (!active) rebuild();
+    keys.release();
+    motion = null;
+    afterRelease = null;
+    paused = false;
+    operations.resume();
+    const outcome = operations.parkAll();
+    if (active) result(outcome);
+    else if (!outcome.ok) sim.api.toast(reasonText(outcome.reason));
+    if (outcome.ok) {
+      returning = operations.busy;
+      returningChanged(returning);
+      if (!returning) finishReturn();
+      else save();
+    }
+    return outcome.ok;
+  }
+  inputs.armHome.onclick = parkAll;
+  inputs.armReset.onclick = () => {
+    stop();
+    task.reset();
+    notice = '';
+    setView('external', true);
+    hardwareChanged();
+    refresh();
+    save();
+    sim.tracker.refreshPose(selected);
+  };
+  inputs.armAngle.oninput = () => manual(Number(inputs.armAngle.value));
+  inputs.armAngle.onchange = save;
+  for (const [key, id] of Object.entries(modes))
+    inputs[id].onclick = () => setView(key, key === 'external' && view === 'external');
+  for (const id of ['armPan', 'armTilt']) {
+    inputs[id].oninput = () => {
+      task.point(Number(inputs.armPan.value), Number(inputs.armTilt.value));
+      assignText(inputs[id].nextElementSibling, cleanAngle(Number(inputs[id].value)));
+      hardwareChanged();
+    };
+    inputs[id].onchange = save;
+  }
+  inputs.armClose.onclick = close;
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    close();
+  });
+  dialog.addEventListener('close', () => {
+    if (active && !dialog.open) close();
+  });
+  const keys = connectArmKeys(dialog, inputs, {
+    joint: chooseJoint,
+    jog: (step) => manual(task.angles[joint] + step, true),
+    releasing: () => !!afterRelease,
+    piloting: () => active && view === 'wrist',
+    drive(axes, dt, fine) {
+      if (paused || operations.busy || motion || !task || task.transferPhase) return false;
+      if (operations.tool(selected).needsDeploy) {
+        show('先展开机械臂，再用镜头方向驾驶。');
+        return false;
+      }
+      const outcome = operations.jogTool(selected, axes, dt, { fine, paused });
+      if (!outcome.ok) {
+        if (outcome.blocker) showObstruction(outcome.blocker);
+        else show(reasonText(outcome.reason), true);
+      } else if (notice) show();
+      if (outcome.moved) {
+        hardwareChanged();
+        sim.tracker.refreshPose(outcome.armId);
+        const partner = operations.state(selected).partner;
+        if (partner) sim.tracker.refreshPose(partner === outcome.armId ? selected : partner);
+      }
+      return outcome.moved;
+    },
+    operate() {
+      if (work.mode !== 'payload') inputs.armFieldAction.click();
+      else if (training()) {
+        if (!inputs.armAction.disabled) inputs.armAction.click();
+        else inputs.armAlign.click();
+      }
+    },
+    park: () => inputs.armHome.click(),
+    view() {
+      const available = Object.keys(modes).filter(
+        (name) => !inputs[modes[name]].hidden && !inputs[modes[name]].disabled
+      );
+      setView(available[(available.indexOf(view) + 1) % available.length]);
+    },
+    pause: togglePause,
+    save,
+  });
+  onLanguageChange(() => {
+    if (active) {
+      work.change(selected, work.mode);
+      refresh();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (task) save();
+  });
+  rebuild();
+  return {
+    open,
+    parkAll,
+    tickReturn,
+    close,
+    rebuild,
+    tick,
+    get active() {
+      return active;
+    },
+  };
+}

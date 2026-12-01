@@ -1,3 +1,5 @@
+import { installGuestbook } from './guestbook.js';
+import { installStationArmLauncher } from './station-arm-launcher.js';
 import { resizeRenderSurface } from './render-surface.js';
 import { installCameraFocus } from './camera-focus.js';
 import { spacecraftLabelNames } from './spacecraft-labels.js';
@@ -32,6 +34,7 @@ import { Simulation } from './simulation.js';
 import * as THREE from 'three';
 import { createOrbitControls } from './camera-controls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { applySolarCellSurface } from './station-solar-surface.js';
 import {
   assemblyPresetSlots,
   describeAssembly,
@@ -42,6 +45,7 @@ import {
 import { resumeClock } from './sim-clock.js';
 installSidebar();
 initLanguage();
+installGuestbook();
 const music = new MusicPlayer();
 const $ = (id) => document.getElementById(id),
   meta = JSON.parse($('modelMeta').textContent),
@@ -311,6 +315,7 @@ function applyConfig() {
   controls.maxDistance = Math.max(1600, bounds().getSize(new THREE.Vector3()).length() * 4);
   syncControls();
   sim?.rebuild();
+  sim?.stationArms?.rebuild();
 }
 function applyAngles() {
   for (const k of Object.keys(groups)) {
@@ -591,6 +596,10 @@ const stationTagPlacer = createSpacecraftLabelPlacer({ stage, root: document });
 //   ownsStage：该视图自己调整共用画布尺寸，主循环不再改动；
 //   tick：该视图自行绘制，需要时用 advanceClock 推进时间。
 const frameOwners = [
+  {
+    active: () => sim?.stationArms?.active,
+    tick: (wall, dt) => sim.stationArms.tick(wall, dt),
+  },
   // 自由飞行按墙钟独立积分，主场景时间停住。
   {
     active: () => sim?.freeFlight?.active,
@@ -624,7 +633,10 @@ function tick(wall) {
     owner.tick?.(wall, dt);
     return;
   }
-  if (sim?.initialized) sim.update(wall);
+  if (sim?.initialized) {
+    sim.update(wall);
+    sim.stationArms?.tickReturn(dt);
+  }
   if (sim?.initialized && playing && model.visible)
     changeAngle('left', ((state.angles[state.target].left + dt * 15 + 180) % 360) - 180);
   sim?.cameraFocus?.update();
@@ -691,6 +703,7 @@ async function boot() {
         o.frustumCulled = true;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of ms) {
+          applySolarCellSurface(m);
           m.roughness = Math.max(m.roughness, 0.4);
           m.metalness = Math.min(m.metalness, 0.6);
         }
@@ -797,6 +810,7 @@ async function boot() {
     sim.cameraFocus = installCameraFocus(sim);
     await sim.xuntian.restoreRoute();
     sim.cameraFocus.resetAnchor();
+    sim.stationArms = installStationArmLauncher(sim);
     sim.freeFlight = installFreeFlight(sim, { templates, meta });
     sim.floatingWindows = installFloatingWindows({ t, onLanguageChange });
     sim.skyCultureControls = installSkyCultureControls(sim);
