@@ -21,12 +21,14 @@ files.extend(['scripts/cloud_versions.py', 'scripts/cloud_coverage.py', 'scripts
 # New unlinked engineering notes and temporary evidence are not silently distributed.
 files = sorted(set(files + portable_documents(root)))
 launcher_files = [p for p in args.macos_launcher.rglob('*') if p.is_file()] if args.macos_launcher else []
-# The offline art reference contains large indented coordinate arrays.
-art_manifest = 'assets/chinese-sky/art/manifest.json'
+# Keep the offline art references and Earth manifests compact inside the ZIP.
 packed_documents = {}
-if art_manifest in files:
-    manifest = json.loads((root / art_manifest).read_bytes())
-    packed_documents[art_manifest] = json.dumps(manifest, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+for name in files:
+    art_reference = name.startswith('assets/chinese-sky/art/') and name.endswith('.json')
+    earth_manifest = name.startswith('assets/earth/') and name.endswith('/manifest.json')
+    if art_reference or earth_manifest:
+        document = json.loads((root / name).read_bytes())
+        packed_documents[name] = json.dumps(document, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
 size = sum(len(packed_documents[name]) if name in packed_documents else (root / name).stat().st_size for name in files)
 size += sum(p.stat().st_size for p in launcher_files)
 # Native day/night imagery is retained; large JSON is split into bounded inert blocks.
