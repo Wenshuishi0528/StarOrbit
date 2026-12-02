@@ -1,5 +1,24 @@
 # Changelog / 更新记录
 
+## v1.93 · 2026-12-02
+
+从太阳系向外缩放时可打开「全部目录恒星」，离线 HIP 与 Gaia 星表共有 209,257 个去重后的目录对象，另可联网按天区补充。M31、M33 和大小麦哲伦云天区增加 527,707 个独立测光源编号。背景星系在近邻范围使用速度筛选内全部 43,134 条 2MRS 记录，亮度参考近红外 Kₛ 星等。顶部「探索尺度」可直接跳转，恒星常用名、目录编号和星座／星官名称共用可调标注密度。[操作说明](使用说明.md#太阳系视图) · [数据来源](assets/universe/README.md)
+
+When zooming out from the Solar System, enable **All catalog stars** for 209,257 distinct offline Hipparcos and Gaia catalog objects, or fetch more Gaia sources for a field online. The M31, M33 and Magellanic Cloud fields include 527,707 distinct photometric designations. The background galaxy layer uses all 43,134 2MRS entries within the adopted velocity cut and their near-infrared Kₛ magnitudes. **Explore scales** jumps between scales. Star names, catalog identifiers and constellation or asterism labels have adjustable density.
+
+## v1.92 · 2026-12-02
+
+- 普通版从太阳系总览开始，连续缩放探索近邻恒星、银河系、本星系群与河外巡天。可搜索对象、绕目标旋转、返回上一视角或回到太阳系。
+- Standard edition opens on the Solar System. Zoom into the stellar neighbourhood, orbit the Milky Way and nearby galaxies, and explore a measured extragalactic survey. Search and centre on objects or return to a previous view or the Solar System.
+- 仙女座按紫外、红外观测重建成星环和尘带，可切换太阳系方向和盘面俯视。河外巡天按距离或天体类型着色，配有图例。
+- Andromeda’s star-forming ring and dust follow ultraviolet and infrared survey maps. View its disk face-on or from the Solar System. Extragalactic surveys include a colour key for distance or object class.
+
+## v1.91 · 2026-12-02
+
+「暂停运动」和「双臂一键收纳」移到机械臂工作台顶部。
+
+Pause and Stow Both Arms now appear in the arm workbench header.
+
 ## v1.90 · 2026-12-02
 
 开启自动追日时，天和左右短翼在机械臂暂停、抓牢舱面或抵达天顶后即可恢复追日。两翼分别检查转动路径，继续作业前先给机械臂留出空间。[操作说明](使用说明.md#机械臂作业)

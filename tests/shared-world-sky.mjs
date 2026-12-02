@@ -114,6 +114,16 @@ assert.equal(
   'centered sky labels must not be hidden inside a fictitious Earth'
 );
 assert(sky.chart.stats.visible > 0, 'full shared chart must produce actual labels');
+const chartOnly = sky.update(camera, time, 1200, 800, {
+  independentChart: true,
+  settings: { stars: false },
+});
+assert.equal(chartOnly.starCount, 0);
+assert(
+  sky.chart.group.visible,
+  'near-solar reference chart can remain visible without point stars'
+);
+sky.update(camera, time, 1200, 800);
 assert(
   sky.chart.lines.geometry.attributes.position.count > 0,
   'all current-culture lines exist without a selected formation'

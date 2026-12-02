@@ -1,0 +1,462 @@
+.universe-stage .universe-nav,
+.universe-stage .universe-hud,
+.universe-stage .universe-target-card,
+.universe-stage .universe-search-popover,
+.universe-stage .universe-scale-menu {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 9;
+  color: #e0ebf6;
+  background: #0b1724f2;
+  border: 1px solid #486276;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #0006;
+  font:
+    13px/1.35 system-ui,
+    sans-serif;
+}
+.universe-stage .universe-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  top: 12px;
+  left: 18px;
+  max-width: calc(100% - 36px);
+  padding: 4px;
+}
+.universe-stage .universe-nav > button,
+.universe-stage .universe-scale-menu button,
+.universe-stage .universe-context button,
+.universe-stage .universe-result,
+.universe-stage .universe-clear {
+  color: #c4d2df;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 8px 11px;
+  font: inherit;
+}
+.universe-stage .universe-nav > .universe-scale-toggle,
+.universe-stage button[aria-expanded='true'],
+.universe-stage .universe-result[aria-selected='true'] {
+  background: #243b4e;
+  color: #fff4d9;
+}
+.universe-stage [hidden] {
+  display: none !important;
+}
+.universe-stage button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.universe-stage button:focus-visible,
+.universe-stage summary:focus-visible,
+.universe-stage input:focus-visible {
+  outline: 2px solid #c7dded;
+  outline-offset: 1px;
+}
+.universe-stage .universe-search-popover,
+.universe-stage .universe-scale-menu {
+  left: -1px;
+  width: min(320px, calc(100vw - 26px));
+  padding: 9px;
+  background: #101f2e;
+}
+.universe-stage .universe-search-popover,
+.universe-stage .universe-scale-menu {
+  top: calc(100% + 5px);
+}
+.universe-stage .universe-search-popover input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 11px;
+  border-color: #52768b;
+  background: #0c1721;
+  color: #f1f6f8;
+  font: inherit;
+}
+.universe-stage .universe-results {
+  margin-top: 6px;
+  max-height: min(42vh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.universe-stage .universe-result {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: start;
+}
+.universe-stage .universe-result small,
+.universe-stage .universe-search-message {
+  color: #a8bdce;
+  font-size: 11px;
+}
+.universe-stage .universe-search-message {
+  display: block;
+  padding: 8px 6px 3px;
+}
+.universe-stage .solar-world-panel {
+  box-sizing: border-box;
+  left: 18px;
+  top: calc(19px + var(--universe-toolbar-height, 41px));
+  bottom: auto;
+  max-height: calc(100% - 171px);
+}
+.universe-stage .universe-hud {
+  left: 18px;
+  bottom: 16px;
+  max-width: calc(100% - 36px);
+  padding: 7px 11px 8px;
+  box-shadow: none;
+  pointer-events: none;
+}
+.universe-stage .universe-context,
+.universe-stage .universe-ruler {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.universe-stage .universe-stage-name {
+  color: #f4dbac;
+  font-weight: 650;
+}
+.universe-stage .universe-scale-toggle:not(:disabled)::after {
+  content: ' ▾';
+  font-size: 0.8em;
+}
+.universe-stage .universe-center {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #c5d2dc;
+  font-size: 12px;
+}
+.universe-stage .universe-ruler {
+  padding-top: 4px;
+  color: #cbd8e2;
+  font: 11px/1.3 system-ui;
+}
+.universe-stage .universe-rule {
+  display: inline-block;
+  height: 4px;
+  border: 1px solid #a2bdcc;
+  border-top: none;
+}
+.universe-stage .universe-layer-note {
+  display: block;
+  padding-top: 4px;
+  font-size: 10px;
+  color: #b3c3cf;
+}
+.universe-stage .universe-colour-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  padding-top: 5px;
+  color: #d2dfeb;
+  font:
+    10px/1.35 system-ui,
+    sans-serif;
+}
+.universe-distance-ramp {
+  width: 42px;
+  height: 4px;
+  border-radius: 3px;
+}
+.universe-tracer {
+  white-space: nowrap;
+}
+.universe-tracer::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  background: var(--tracer-color);
+}
+.universe-stage .universe-scale-menu {
+  width: max-content;
+  max-width: min(245px, calc(100vw - 26px));
+  max-height: min(43vh, 300px);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.universe-stage .universe-scale-menu button {
+  display: block;
+  width: 100%;
+  text-align: start;
+}
+.universe-stage .universe-scale-menu button[aria-current] {
+  color: #ffe5b3;
+  background: #243b4e;
+}
+.universe-stage:has(.universe-search-popover:not([hidden]), .universe-scale-menu:not([hidden]))
+  .universe-target-card {
+  visibility: hidden;
+}
+.universe-stage .universe-target-card {
+  top: 12px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(50%, 400px);
+  padding: 4px 6px 4px 12px;
+}
+.universe-stage .universe-target-card strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.universe-stage .universe-selection-info {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.universe-stage .has-source-note .universe-selection-info span {
+  white-space: normal;
+  line-height: 1.4;
+}
+.universe-stage .universe-selection-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.universe-stage .universe-target-card span {
+  color: #a3b8c9;
+  font-size: 11px;
+}
+.universe-stage .universe-focus,
+.universe-stage .universe-clear {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+.universe-stage .universe-clear {
+  color: #a5b6c5;
+  padding: 6px;
+}
+.universe-stage .universe-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+}
+.universe-stage .universe-labels span {
+  position: absolute;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: 12px/1.2 system-ui;
+  text-shadow:
+    0 0 5px #000,
+    0 1px 3px #000;
+  color: #c0d0df;
+}
+.universe-stage .universe-labels .center,
+.universe-stage .universe-labels .selected {
+  color: #ffe3a8;
+  font-weight: 650;
+}
+.universe-stage .universe-labels .formation {
+  color: #a5c8dc;
+  font-weight: 600;
+}
+.universe-stage .universe-labels [data-solar-pin]::before {
+  content: '';
+  position: absolute;
+  left: var(--pin-x);
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  border: 1px solid #f4d99e;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #0b101b99;
+}
+.universe-stage .universe-sources {
+  margin-top: 16px;
+  font-size: 12px;
+}
+.universe-stage:not(.universe-far) .universe-far-title,
+.universe-far
+  .solar-world-panel
+  > :not(
+    .universe-far-title,
+    .shared-world-sky-controls,
+    .universe-sources,
+    .universe-catalog-controls
+  ),
+.universe-far
+  .shared-world-sky-controls
+  > :not(
+    summary,
+    [data-key='星空体系'],
+    [data-setting='skyCulture'],
+    [data-key='标注密度'],
+    [data-setting='starLabelDensity'],
+    label:has(
+      > [data-setting='stars'],
+      > [data-setting='milky'],
+      > [data-setting='starLabels'],
+      > [data-setting='catalogStarLabels'],
+      > [data-setting='constellationNames'],
+      > [data-setting='deepSkyObjects'],
+      > [data-setting='starChartEnabled'],
+      > [data-setting='constellationLines']
+    )
+  ) {
+  display: none;
+}
+.universe-catalog-controls {
+  border: 0;
+  border-bottom: 1px solid #304353;
+  margin: 0 0 0.7rem;
+  padding: 0.2rem 0 0.65rem;
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.universe-catalog-controls legend {
+  color: #a6bbcd;
+  font-size: 0.84em;
+}
+.universe-stage .universe-catalog-controls label {
+  display: flex;
+  min-height: 25px;
+  margin: 0;
+  gap: 0.45em;
+  align-items: center;
+  cursor: pointer;
+}
+.universe-catalog-controls input[type='checkbox'] {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.universe-catalog-controls small {
+  color: #a6bbcd;
+  line-height: 1.45;
+}
+.universe-catalog-controls button {
+  justify-self: start;
+}
+.universe-catalog-controls [hidden] {
+  display: none;
+}
+.universe-stage .universe-sources p {
+  overflow-wrap: anywhere;
+}
+.universe-stage .universe-sources details p {
+  white-space: pre-line;
+}
+.universe-stage .universe-disk-views {
+  display: flex;
+  gap: 2px;
+  margin: 6px -4px -2px;
+}
+.universe-stage .universe-disk-views button {
+  pointer-events: auto;
+  padding: 3px 7px;
+  border-color: #4c6170;
+  border-radius: 5px;
+  background: #172838;
+  color: #d1dfeb;
+  font: inherit;
+  font-size: 11px;
+}
+.universe-stage .universe-sources summary {
+  color: #dfc89f;
+  cursor: pointer;
+}
+.universe-stage .universe-source-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.universe-stage .universe-source-links a {
+  color: #a4d8f9;
+}
+@media (max-width: 900px) {
+  .universe-stage .universe-target-card {
+    top: auto;
+    bottom: 12px;
+    right: 12px;
+    gap: 4px;
+  }
+  .universe-stage:has(.universe-target-card:not([hidden])) .solar-world-legend {
+    visibility: hidden;
+  }
+}
+@media (max-width: 650px) {
+  .universe-stage .universe-nav {
+    top: 7px;
+    left: 7px;
+    max-width: calc(100% - 14px);
+    gap: 0;
+    padding: 3px;
+    font-size: 12px;
+  }
+  .universe-stage .universe-nav > button {
+    padding: 8px;
+  }
+  .universe-stage .solar-world-panel {
+    left: 7px;
+    top: calc(13px + var(--universe-toolbar-height, 40px));
+    max-height: calc(100% - 133px);
+    width: min(280px, calc(100% - 14px));
+  }
+  .universe-stage .universe-hud {
+    bottom: 8px;
+    left: 7px;
+    max-width: calc(100% - 14px);
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .universe-stage .universe-context {
+    gap: 4px;
+  }
+  .universe-stage .universe-center {
+    font-size: 11px;
+  }
+  .universe-stage .universe-target-card {
+    top: calc(13px + var(--universe-toolbar-height, 40px));
+    bottom: auto;
+    left: 7px;
+    right: auto;
+    max-width: calc(100% - 14px);
+  }
+  .universe-stage:has(.solar-world-panel:not([hidden])) .universe-target-card {
+    left: auto;
+    right: 7px;
+    top: auto;
+    bottom: 70px;
+  }
+}
+@media (pointer: coarse) {
+  .universe-stage .universe-nav > button,
+  .universe-stage .universe-scale-menu button,
+  .universe-stage .universe-result {
+    min-height: 42px;
+  }
+  .universe-stage .universe-disk-views button {
+    min-height: 38px;
+  }
+}
+@media (max-width: 390px) {
+  .universe-stage .universe-nav > button {
+    padding: 7px 5px;
+  }
+  .universe-stage .universe-nav {
+    font-size: 11px;
+  }
+  .universe-stage .solar-world-legend {
+    bottom: 64px;
+  }
+}

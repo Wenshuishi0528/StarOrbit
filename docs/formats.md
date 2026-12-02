@@ -1,6 +1,6 @@
 # 数据格式与本机接口
 
-适用版本 v1.90。作者 Wenshuishi。专业版接口核对日期为 2026-11-25。
+适用版本 v1.93。作者 Wenshuishi。专业版接口核对日期为 2026-11-25。
 
 ## 专业版任务与结果
 
@@ -125,6 +125,14 @@ node scripts/pro-mission.mjs lake.json lake-images.csv --images
 日期范围1901–2100，UTC偏移−12至+14小时；背面未填时间时采用生日当天20:00，并保留 `timeAssumed` 状态供界面提示，交界日的西方星座仍需实际出生时间确定。星名与插画的背面开关仅属于本次卡片设置。日期规则见[来源说明](birthday-calendar-sources.md)。
 
 ## 地表与太阳系状态
+
+宇宙图集偏好 `starorbit-universe-catalog-v1` 存储布尔值 `allStars`、`background`，分别控制全部目录恒星与背景星系。在线 Gaia 查询由当前会话单独开启。标注疏密使用共用设置 `starLabelDensity`（0–1）。
+
+`stellar-gaia.json` 以 Base64 的 22 字节小端记录保存 Gaia DR3 的精确 64 位源编号、三项 Float32 直角坐标（光年）、量化的 G 星等和 BP−RP。编号以整数读写，避免 JavaScript Number 丢失位数。
+
+四个近邻星系天区的文件位于 `assets/universe/resolved/`，用 `host`、`count` 与 `inputCount` 标识视场、独立编号数和原始输入行数。列数组以小端格式保存，gzip 后再作 Base64 编码。赤经与赤纬保留原目录的时分秒和度分秒精度，测光字段采用毫星等，−32768 表示缺测。
+
+图集的 `2mrs.json` 包含 `count`、Base64 编码的 `xyz`（每个对象三项 Float32 小端，单位百万光年）、`ks`（每个对象一个字节，除以 16 得 Kₛ 星等，255 表示缺测）与 `names`（每项 16 字符的完整坐标型编号后缀，顺序与 XYZ 相同）。河外星系的红移距离与恒星的视差距离分别计算。[原表和复现方法](../assets/universe/README.md)
 
 浏览器键 `starorbit-world-v1` 保存 `{site, bookmarks, navigation, settings, stargazing, observatory}`；地点字段为 `name`、`latitude`、`longitude`、`height`，经纬度为度、height为海拔米数，收藏最多30条。入口恢复最后地点，缺省时读取原观察者地点再回退北京。`navigation` 包括 `mode`（grounded/free）、`speed`（slow/normal/fast）、`azimuth`、`elevation`、`eyeHeight`；`settings` 包括 `culture`、`appearance`、连线／名称／插画／坐标网／黄道布尔开关、`fov:5..100` 与 `artBrightness:0..2`。恢复时按白名单和数值范围规范化。`stargazing` 保存望远镜视场、口径、曝光、图源及卫星筛选等偏好。`observatory` 保存寻星增强、日间地景、离地 50 米、视场框及独立站点。旧存档缺少这些字段时使用默认值。世界时间与主 `Simulation` 共用，瞬时移动速度、按键状态和太阳系相机不写入该键。此内部偏好不是场景JSON导入格式。
 

@@ -122,6 +122,7 @@
 .arm-topbar {
   grid-area: top;
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
   align-items: center;
   padding: 10px 16px;
@@ -149,6 +150,13 @@
 }
 .arm-choice select {
   max-width: min(30vw, 260px);
+}
+.arm-top-actions {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
 }
 .arm-utilities {
   margin-left: auto;
@@ -829,10 +837,11 @@
     width: 100%;
     max-width: none;
   }
-  .arm-utilities {
+  .arm-top-actions {
     grid-column: 1/-1;
-    justify-content: flex-end;
-    width: 100%;
+    column-gap: 8px;
+  }
+  .arm-utilities {
     gap: 4px;
   }
   #stationArmWindow .arm-utilities button {
@@ -870,7 +879,6 @@
     display: none;
   }
   .arm-motion-actions {
-    margin-left: auto;
     gap: 4px;
   }
   #stationArmWindow .arm-motion-actions button {

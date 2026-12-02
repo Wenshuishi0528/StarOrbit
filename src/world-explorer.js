@@ -835,7 +835,9 @@ export function installWorldExplorer(sim) {
     labelRoot.replaceChildren();
     groundScene = null;
   }
-  let openTicket = 0;
+  let openTicket = 0,
+    returnFocus = null;
+  const suspendedPanels = [];
   function open(next, options = {}) {
     if (disposed || !['ground', 'solar', 'stellar'].includes(next)) return;
     const ticket = ++openTicket;
@@ -856,8 +858,19 @@ export function installWorldExplorer(sim) {
     persist();
     sim.mainFlight?.stop();
     if (!mode) {
+      returnFocus = document.activeElement;
       host.hidden = false;
       stage.prepend(canvas);
+      // Only suspend orbit-workspace controls. Other dialogs, including the
+      // observatory opened from this view, retain their own focus handling.
+      for (const node of document.querySelectorAll(
+        'body > header, body > aside, #stage, #toolbarActions, #telemetry, #orbitMinimap, #musicWidget, #eventTimeline'
+      )) {
+        if (!node.inert) {
+          node.inert = true;
+          suspendedPanels.push(node);
+        }
+      }
       previousControlsEnabled = controls.enabled;
       previousOrbitEnabled = sim.orbitControls.enabled;
       controls.stopMotion?.();
@@ -970,6 +983,10 @@ export function installWorldExplorer(sim) {
     mode = null;
     host.hidden = true;
     originalParent.prepend(canvas);
+    for (const node of suspendedPanels.splice(0)) node.inert = false;
+    const target = returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : canvas;
+    target.focus({ preventScroll: true });
+    returnFocus = null;
     controls.stopMotion?.();
     controls.enabled = previousControlsEnabled;
     sim.orbitControls.enabled = previousOrbitEnabled;
@@ -1049,7 +1066,9 @@ export function installWorldExplorer(sim) {
       h,
       mode === 'ground' && reduceGroundResolution
         ? Math.min(1, window.devicePixelRatio || 1)
-        : window.devicePixelRatio
+        : mode === 'solar'
+          ? Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3000000 / (w * h)))
+          : window.devicePixelRatio
     );
     const auto = renderer.autoClear,
       exposure = renderer.toneMappingExposure;
@@ -1325,7 +1344,7 @@ export function installWorldExplorer(sim) {
             ? '.world-labels span'
             : photoMode === 'stellar'
               ? '.interstellar-labels span'
-              : '.solar-world-labels span';
+              : '.solar-world-labels span, .universe-labels > span:not([hidden])';
         for (const node of stage.querySelectorAll(selector)) {
           const rect = node.getBoundingClientRect(),
             style = getComputedStyle(node);
@@ -1350,7 +1369,9 @@ export function installWorldExplorer(sim) {
             : credit.textContent
           : photoMode === 'stellar'
             ? 'StarOrbit · Hipparcos / van Leeuwen 2007 · J2000 · d3-celestial · Stellarium CC BY-SA 4.0 · NASA/Goddard SVS'
-            : 'StarOrbit · Astronomy Engine',
+            : solar.atlasActive
+              ? 'StarOrbit · Hipparcos · OpenNGC (CC BY-SA 4.0) · 2MRS · DESI Collaboration EDR (CC BY 4.0)'
+              : 'StarOrbit · Astronomy Engine',
       ];
       if (starPanel.active) {
         if (starPanel.reading?.target?.body === 'Moon' || starPanel.centerInfo?.id === 'Moon')
@@ -1406,7 +1427,7 @@ export function installWorldExplorer(sim) {
       }
       if (photoMode === 'ground' && showGroundCredits && surface.status().tiles)
         sources.push(ELEVATION_SOURCE.credit);
-      const title = `StarOrbit · ${photoMode === 'ground' ? state.site.name || t('地表') : photoMode === 'stellar' ? stellar.caption : t('太阳系')} · ${dateTimeText(photoTime, '24')} UTC+8`;
+      const title = `StarOrbit · ${photoMode === 'ground' ? state.site.name || t('地表') : photoMode === 'stellar' ? stellar.caption : solar.caption} · ${dateTimeText(photoTime, '24')} UTC+8`;
       function download(blob) {
         if (!blob) return;
         const a = document.createElement('a'),

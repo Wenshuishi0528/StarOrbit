@@ -29,14 +29,20 @@ export function interstellarCatalog() {
         members = new Set();
       let total = 0;
       for (const path of item.lines || []) {
-        for (let i = 1; i < path.length; i++) {
-          total++;
-          const a = data.byId.get(positions.get(key(...path[i - 1]))),
-            b = data.byId.get(positions.get(key(...path[i])));
-          if (a === undefined || b === undefined) continue;
-          segments.push([a, b]);
-          members.add(a);
-          members.add(b);
+        let previous, previousKey;
+        for (const point of path) {
+          const coordinateKey = key(...point);
+          if (coordinateKey === previousKey) continue;
+          const index = data.byId.get(positions.get(coordinateKey));
+          // Only the drawn members define the figure. A repeated endpoint
+          // designates a single-star asterism, which needs a name but no line.
+          if (index !== undefined) members.add(index);
+          if (previousKey !== undefined) {
+            total++;
+            if (index !== undefined && previous !== undefined) segments.push([previous, index]);
+          }
+          previousKey = coordinateKey;
+          previous = index;
         }
       }
       formations.push({ id: item.targetId, culture, item, segments, members: [...members], total });

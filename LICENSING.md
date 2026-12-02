@@ -14,6 +14,10 @@ Copyright © 2026 Wenshuishi
 
 哈勃作品来自 [ESA/Hubble 官方观测图库](https://esahubble.org/images/search/?facility=2&type=Observation)。作品详情与照片保留原始署名，缩略图和分级影像从官方图源按需读取。使用或转发影像时请保留完整署名，并查看该作品页面及 [ESA/Hubble 使用条件](https://esahubble.org/copyright/)。
 
+增补的恒星测量来自 ESA Gaia 与 Gaia 数据处理和分析联盟（DPAC）。近邻星系天区的测光使用 Massey 等人的 Local Group Galaxies Survey 及 OGLE 的造父变星目录。数据出处、使用条件和致谢随图集提供。[Gaia DR3 数据署名与 CC BY-NC 3.0 IGO 条款](https://gaia.aip.de/metadata/gaiadr3/) · [LGGS 资料的 CDS 使用条件](https://cds.unistra.fr/vizier-org/licences_vizier.html) · [使用的星表和说明](assets/universe/README.md)
+
+宇宙视图中，仙女座重建使用的 GALEX 远紫外与 AllWISE W3 红外衍生地图按 ODbL 1.0 分发。观测数据署名、原始下载、处理步骤及 DESI EDR、2MASS 红移巡天等数据的许可见[宇宙图集数据说明](assets/universe/README.md)。
+
 第三方代码库、音乐、地球与星空贴图、星表、地理及轨道数据继续适用各自的许可或使用条件；本项目的 CC BY-NC 4.0 不重新许可这些内容。具体来源和已有许可见 [素材与迁移说明](素材与迁移说明.md)、[README 署名](README.md#素材与署名--credits) 及各素材附带的声明。
 
 太阳系天体纹理由 Solar System Scope 提供，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用。原图与本项目的尺寸和色彩调整详见[太阳系天体纹理署名](素材与迁移说明.md#太阳系天体纹理--solar-system-textures)。

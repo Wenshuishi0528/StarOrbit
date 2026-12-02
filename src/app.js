@@ -756,6 +756,7 @@ function tick(wall) {
 }
 requestAnimationFrame(tick);
 async function boot() {
+  const startupRoute = location.hash;
   try {
     const encoded = $('modelData').textContent.trim();
     setText('loadText', '正在展开模型并建立太阳翼转轴…');
@@ -894,6 +895,7 @@ async function boot() {
     installHelpExamples(sim);
     installHelp(music);
     installVisitorCounter();
+    if (!startupRoute) sim.worldExplorer.open('solar');
   } catch (e) {
     console.error(e);
     $('loading').querySelector('.spinner').style.display = 'none';

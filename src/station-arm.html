@@ -1,11 +1,17 @@
 <header class="arm-topbar">
   <h2 id="armTitle" data-copy="机械臂作业"></h2>
   <label class="arm-choice"><span data-copy="选择机械臂"></span><select id="armSelect"></select></label>
-  <nav class="arm-utilities" data-label="作业工具">
-    <button id="armKeys" type="button" aria-controls="armKeyPanel" aria-expanded="false" data-copy="操作键位"></button>
-    <button id="armInfo" type="button" aria-haspopup="dialog" aria-controls="armInfoDialog" data-copy="技术资料"></button>
-    <button id="armClose" type="button" data-copy="退出作业"></button>
-  </nav>
+  <div class="arm-top-actions">
+    <div class="arm-motion-actions">
+      <button type="button" id="armPause" aria-keyshortcuts="Space"><kbd>Space</kbd> <span data-copy="暂停运动"></span></button>
+      <button id="armHome" type="button" aria-keyshortcuts="Home"><kbd>Home</kbd> <span data-copy="双臂一键收纳"></span></button>
+    </div>
+    <nav class="arm-utilities" data-label="作业工具">
+      <button id="armKeys" type="button" aria-controls="armKeyPanel" aria-expanded="false" data-copy="操作键位"></button>
+      <button id="armInfo" type="button" aria-haspopup="dialog" aria-controls="armInfoDialog" data-copy="技术资料"></button>
+      <button id="armClose" type="button" data-copy="退出作业"></button>
+    </nav>
+  </div>
 </header>
 <div class="arm-camera-bar">
   <div class="arm-view-actions" role="group" data-label="视角选择">
@@ -181,10 +187,6 @@
 <footer class="arm-transport">
   <div class="arm-key-strip" id="armJointKeys"><span><kbd>1–7</kbd> <b data-copy="选关节"></b></span><span><kbd>A</kbd> <kbd>D</kbd> <b data-copy="点动"></b></span><span><kbd>G</kbd> <b data-copy="作业动作"></b></span></div>
   <div class="arm-key-strip" id="armPilotKeys" hidden><span><kbd>H/N</kbd> <b data-copy="前后"></b></span><span><kbd>J/L</kbd> <b data-copy="左右"></b></span><span><kbd>I/K</kbd> <b data-copy="上下"></b></span></div>
-  <div class="arm-motion-actions">
-    <button type="button" id="armPause" aria-keyshortcuts="Space"><kbd>Space</kbd> <span data-copy="暂停运动"></span></button>
-    <button id="armHome" type="button" aria-keyshortcuts="Home"><kbd>Home</kbd> <span data-copy="双臂一键收纳"></span></button>
-  </div>
 </footer>
 <dialog id="armInfoDialog" aria-labelledby="armInfoTitle">
   <header class="arm-section-head"><h2 id="armInfoTitle" data-copy="机械臂技术资料"></h2>

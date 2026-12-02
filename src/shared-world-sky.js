@@ -187,7 +187,8 @@ export function createSharedWorldSky({
         starBrightness: brightness,
         solarSystemLabels: false,
       };
-      adapter.settings = s;
+      // Universe map symbols remain useful with the star point layer hidden.
+      adapter.settings = options.independentChart && !s.stars ? { ...s, stars: true } : s;
       adapter.skyCultureFocus = options.focusTargetId || null;
       const pixelRatio = options.pixelRatio ?? renderer.getPixelRatio();
       const view = {
@@ -235,7 +236,7 @@ export function createSharedWorldSky({
       art?.update(
         view,
         showArt &&
-          s.stars !== false &&
+          (s.stars !== false || options.independentChart) &&
           brightness > 0 &&
           s.starChartEnabled &&
           skyCultureArtEnabled(s),
@@ -319,7 +320,11 @@ export function createSharedWorldSky({
   };
 }
 
-export function mountWorldSkyControls(host, environment, { onChange = () => {} } = {}) {
+export function mountWorldSkyControls(
+  host,
+  environment,
+  { onChange = () => {}, autoEnableChart = true } = {}
+) {
   const root = document.createElement('details');
   root.className = 'shared-world-sky-controls';
   const checks = [
@@ -359,6 +364,10 @@ export function mountWorldSkyControls(host, environment, { onChange = () => {} }
   }
   function translate() {
     root.querySelectorAll('[data-key]').forEach((el) => (el.textContent = t(el.dataset.key)));
+    for (const el of root.querySelectorAll('select, input[type="range"]')) {
+      const key = el.previousElementSibling?.dataset.key;
+      if (key) el.setAttribute('aria-label', t(key));
+    }
   }
   function changed(el, key) {
     if (['exposure', 'milky', 'stars'].includes(key)) {
@@ -371,6 +380,7 @@ export function mountWorldSkyControls(host, environment, { onChange = () => {} }
     }
     if (key === 'skyDetailSource') environment.settings.skyDetail = el.value !== 'galaxy';
     if (
+      autoEnableChart &&
       ![
         'starChartEnabled',
         'exposure',
@@ -387,6 +397,10 @@ export function mountWorldSkyControls(host, environment, { onChange = () => {} }
     onChange();
     refresh();
   }
+  root.addEventListener('input', (event) => {
+    if (event.target.dataset.setting === 'starLabelDensity')
+      environment.settings.starLabelDensity = Number(event.target.value);
+  });
   root.addEventListener('change', (event) => {
     const el = event.target,
       key = el.dataset.setting;

@@ -541,8 +541,8 @@ let html = fs
   .readFileSync('src/layout.html', 'utf8')
   .replace('__EVENT_TIMELINE_CSS__', () => fs.readFileSync('src/event-timeline.css', 'utf8'))
   .replace('__EVENT_TIMELINE_UI__', () => fs.readFileSync('src/event-timeline.html', 'utf8'))
-  .replace('__WORKSPACE_CSS__', () =>
-    [
+  .replace('__WORKSPACE_CSS__', () => {
+    const css = [
       'workspace.css',
       'floating-windows.css',
       'free-flight-layout.css',
@@ -554,11 +554,17 @@ let html = fs
       'sky-tools.css',
       'ground-star-panel.css',
       'ground-scope-window.css',
+      'universe-explorer.css',
       'observation-journal.css',
     ]
       .map((f) => fs.readFileSync('src/' + f, 'utf8'))
-      .join('\n')
-  )
+      .join('\n');
+    return split
+      ? '</style><link rel="stylesheet" href="' +
+          publish('workspace.css', Buffer.from(css)) +
+          '"><style>'
+      : css;
+  })
   .replace('__XUNTIAN_UI__', () => fs.readFileSync('src/xuntian-scope.html', 'utf8'))
   .replace('__GUESTBOOK_STYLES__', () =>
     split
