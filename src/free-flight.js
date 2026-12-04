@@ -580,6 +580,9 @@ export function installFreeFlight(sim, assets) {
     get active() {
       return !!run;
     },
+    get lightRoot() {
+      return scene?.lightRoot;
+    },
     get opening() {
       return launcher.isOpen;
     },

@@ -10,22 +10,86 @@ import {
   Mesh,
   Shape,
   Vector2,
+  Vector3,
 } from 'three';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
 import { dressEvaSuit } from './station-eva-suit.js';
+import { nativeFrameToMetres } from './station-eva-environment.js';
+import { evaBodySpheres, footStandoff } from './station-eva-motion.js';
 
 // Figure 9 distinguishes the working face of the foot restraint from the
 // mounting point on the side of the arm's terminal housing. Model units here
 // are metres, including the datum supplied by the independent equipment mesh.
-const tianheMount = new Matrix4().makeRotationZ(Math.PI / 2).setPosition(-0.29, 0, 0.405);
+// On both arms and at either end the adjacent roll joint lies on +Z.
+// Face the boots and visor out along -Z, with +Y radial to the housing.
+// Clocking the side mount about Z preserves this forward direction.
+function sideMount(radius, z, degrees) {
+  return new Matrix4()
+    .makeRotationX(Math.PI)
+    .setPosition(0, -radius, z)
+    .premultiply(new Matrix4().makeRotationZ(MathUtils.degToRad(degrees)));
+}
+const tianheMount = sideMount(0.29, 0.405, -90);
 // The two Wentian end faces have the same clocking. Mount opposite the
 // hand-eye camera at the front metal ring, with +Y towards the astronaut.
 const smallDatumRadius = 0.18,
   smallDatumZ = 0.021;
-const wentianMount = new Matrix4()
-  .makeRotationX(Math.PI)
-  .setPosition(0, -smallDatumRadius, smallDatumZ)
-  .premultiply(new Matrix4().makeRotationZ(MathUtils.degToRad(35)));
+const wentianMount = sideMount(smallDatumRadius, smallDatumZ, 35);
+// Simulator option: stand perpendicular to the end face. A removable
+// flange seats inside the open locks. +Y points along the working axis;
+// the visor faces sideways. This is not a flight-hardware specification.
+const axialDepth = 0.084;
+function axialMount(kind) {
+  return new Matrix4()
+    .makeRotationZ(MathUtils.degToRad(kind === 'WT' ? 35 : -90))
+    .multiply(new Matrix4().makeRotationX(-Math.PI / 2))
+    .setPosition(0, 0, -axialDepth);
+}
+
+function makeAxialShoe(kind, material) {
+  const small = kind === 'WT';
+  const shoe = new Group();
+  shoe.name = 'EVA_AXIAL_ADAPTER';
+  // In datum coordinates the face is at negative Y. A short pilot on
+  // the large flange registers in the open snare mouth. The narrower
+  // flat flange sits between Wentian's three protruding fingers.
+  const base = -axialDepth - (small ? 0.0039 : 0.0005),
+    radius = small ? 0.105 : 0.174;
+  const rim = [
+    ...(small
+      ? [[0, base]]
+      : [
+          [0, base - 0.064],
+          [0.124, base - 0.064],
+          [0.133, base - 0.056],
+          [0.133, base],
+        ]),
+    [radius - 0.003, base],
+    [radius, base + 0.003],
+    [radius, base + 0.013],
+    [radius - 0.003, base + 0.016],
+    [0.081, base + 0.016],
+    [0.07, -0.041],
+    [0.07, -0.017],
+    [0.086, -0.015],
+    [0.086, -0.003],
+    [0.083, 0],
+    [0, 0],
+  ].map(([r, h]) => new Vector2(r, h));
+  const flange = new Mesh(new LatheGeometry(rim, 64), material);
+  flange.name = 'EVA_AXIAL_FLANGE';
+  shoe.add(flange);
+  const bolts = small ? 3 : 6;
+  const cap = new CylinderGeometry(0.007, 0.007, 0.007, 6);
+  for (let i = 0; i < bolts; i++) {
+    const a = (2 * Math.PI * i) / bolts,
+      r = radius - 0.012;
+    const bolt = new Mesh(cap, material);
+    bolt.position.set(r * Math.cos(a), base + 0.0195, r * Math.sin(a));
+    shoe.add(bolt);
+  }
+  return shoe;
+}
 
 function makeWentianShoe(material) {
   // The removable collar spans the measured Ø306 mm lip of either three-finger
@@ -69,12 +133,14 @@ function makeWentianShoe(material) {
   part('EVA_WT_PAD', new CylinderGeometry(0.073, 0.068, 0.008, 40)).position.y = -0.004;
   return shoe;
 }
-export function evaBootOffset(restraint, kind = 'TH') {
+export function evaBootOffset(restraint, kind = 'TH', mounting = 'side') {
   const datum = restraint.getObjectByName('EVA_ARM_MOUNT_DATUM');
   if (!datum) throw Error('EVA_ARM_MOUNT_DATUM');
   restraint.updateWorldMatrix(true, true);
   const measured = restraint.matrixWorld.clone().invert().multiply(datum.matrixWorld);
-  return (kind === 'WT' ? wentianMount : tianheMount).clone().multiply(measured.invert());
+  const basis =
+    mounting === 'axial' ? axialMount(kind) : kind === 'WT' ? wentianMount : tianheMount;
+  return basis.clone().multiply(measured.invert());
 }
 
 export function createEvaActor(gltf, model) {
@@ -82,9 +148,15 @@ export function createEvaActor(gltf, model) {
   const restraint = gltf.scene.getObjectByName('EVA_FOOT_RESTRAINT').clone(true);
   const offset = evaBootOffset(restraint);
   const smallOffset = evaBootOffset(restraint, 'WT');
-  const offsetFor = (kind) => (kind === 'WT' ? smallOffset : offset);
+  const axial = {
+    TH: evaBootOffset(restraint, 'TH', 'axial'),
+    WT: evaBootOffset(restraint, 'WT', 'axial'),
+  };
+  const offsetFor = (kind, mounting = 'side') =>
+    mounting === 'axial' ? axial[kind] : kind === 'WT' ? smallOffset : offset;
   const datum = restraint.getObjectByName('EVA_ARM_MOUNT_DATUM');
-  let smallShoe = null;
+  const shoes = new Map();
+  let shoe;
   const metres = new Group();
   metres.name = 'StationEvaCrew';
   metres.userData.evaRuntime = true;
@@ -127,10 +199,11 @@ export function createEvaActor(gltf, model) {
     mixer.update(dt);
     equipment.update(s);
   }
-  function placeRestraint(tip, progress, kind = 'TH') {
+  function placeRestraint(tip, progress, kind = 'TH', mounting = 'side') {
     if (!tip) {
       restraint.removeFromParent();
-      smallShoe?.removeFromParent();
+      shoe?.removeFromParent();
+      shoe = null;
       installed = false;
       return null;
     }
@@ -138,17 +211,23 @@ export function createEvaActor(gltf, model) {
       metres.add(restraint);
       installed = true;
     }
-    if (kind === 'WT') {
-      smallShoe ??= makeWentianShoe(restraint.getObjectByName('Arm_side_mounting_boss').material);
-      if (!smallShoe.parent) datum.add(smallShoe);
-    } else smallShoe?.removeFromParent();
-    const m = tip.clone().multiply(offsetFor(kind));
+    const key = mounting === 'axial' ? kind : kind === 'WT' ? 'collar' : null;
+    if (key && !shoes.has(key)) {
+      const material = restraint.getObjectByName('Arm_side_mounting_boss').material;
+      shoes.set(key, key === 'collar' ? makeWentianShoe(material) : makeAxialShoe(kind, material));
+    }
+    if (shoe !== shoes.get(key)) {
+      shoe?.removeFromParent();
+      shoe = shoes.get(key);
+      if (shoe) datum.add(shoe);
+    }
+    const m = tip.clone().multiply(offsetFor(kind, mounting));
     if (progress < 1) {
       const travel = (1 - progress) * (kind === 'WT' ? 0.08 : 0.24);
       // The small shoe slides over the free working face along its roll axis.
       // Tianhe accepts the original side insertion.
       m.multiply(
-        kind === 'WT'
+        key === 'collar'
           ? new Matrix4().makeTranslation(0, 0, travel)
           : new Matrix4().makeTranslation(0, travel, 0)
       );
@@ -156,6 +235,20 @@ export function createEvaActor(gltf, model) {
     m.decompose(restraint.position, restraint.quaternion, restraint.scale);
     restraint.updateMatrix();
     return m;
+  }
+  function boardingObstruction(end, mounting, obstacles) {
+    obstacles.refresh();
+    const feet = nativeFrameToMetres(model, end.tip).multiply(offsetFor(end.kind, mounting));
+    // Cover the approach/departure corridor and both pod configurations.
+    for (const [part, y, r, x, z] of [...evaBodySpheres(1), ...evaBodySpheres(0).slice(3)]) {
+      const from = new Vector3(x, y, z).applyMatrix4(feet);
+      const to = new Vector3(x, y + footStandoff, z).applyMatrix4(feet);
+      const hit =
+        obstacles.sweep(from, from, r, { part, passage: 'foot' }) ||
+        obstacles.sweep(from, to, r, { part, passage: 'foot' });
+      if (hit) return hit;
+    }
+    return null;
   }
   return {
     suit,
@@ -165,11 +258,14 @@ export function createEvaActor(gltf, model) {
     offsetFor,
     update,
     placeRestraint,
+    boardingObstruction,
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(suit);
       equipment.dispose();
-      if (smallShoe) for (const part of smallShoe.children) part.geometry.dispose();
+      for (const rack of shoes.values())
+        for (const geometry of new Set(rack.children.map((part) => part.geometry)))
+          geometry.dispose();
       metres.removeFromParent();
     },
   };

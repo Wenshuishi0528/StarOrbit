@@ -108,6 +108,10 @@ Mac 迁移资料中的 V28 总装源与 V28 发布清单的 SHA-256 一致。它
 
 ## 出舱口、航天服与脚限位器
 
+[脚限位器结构图与专利](https://patents.google.com/patent/CN103318424A/zh)列出可调关节。[中国载人航天的说明](https://www.cmse.gov.cn/xwzx/202302/t20230206_52480.html)确认脚限位器可安装在臂端。星轨的侧装与轴向两档、转接件几何属于仿真设计。两种臂的工作方向均为局部 −Z。默认侧装时面朝 −Z，轴向安装时头顶朝 −Z。
+
+[空间站出舱设计论文图 7](https://www.mdpi.com/2226-4310/11/4/264#fig_body_display_aerospace-11-00264-f007)及[五院问天出舱图文](https://www.cast.cn/news/7509)显示外舱门进入舱内、向侧方让开。模型中的铰链方位和天和、问天约 94.5° 的全开角是估计值。[神舟七号舱门设计](https://www.cmse.gov.cn/fxrw/szqhrw/rwkd/200809/t20080926_38087.html)给出 100° 内开。软件将这一设计用于神舟轨道舱演示，不能据此判断现役飞船的出舱能力。
+
 飞天服的外形参考[中国国家博物馆展品照片](https://commons.wikimedia.org/wiki/File:Feitian_space_suit_at_NMC_01.jpg)。在 Blender 中单独建出服装褶皱、面窗、头盔灯、控制盒、手套和鞋底。照片未作为贴图嵌入。两侧的推进组件可沿支架展开，喷口定位节点与运行时推力、喷流使用同一组几何参数。
 
 神舟十四号于 2022 年 9 月 1 日首次通过问天的气闸舱出舱。问天通道直径约 1 米，天和节点舱约 0.85 米。天和使用节点舱天顶门，问天使用气闸舱朝地端的舱门。2021 年 8 月 20 日天和全景相机 D 的照片可见向外张开的多层环栏及支撑。1∶200 模型保留开放的环间空隙，按打印比例加粗管线。模型重建了各圈半径、斜撑分布和舱门动作。[问天首次出舱](https://www.cmse.gov.cn/xwzx/202307/t20230724_54130.html) · [两处舱门尺寸](https://www.mod.gov.cn/gfbw/qwfb/16210034.html) · [天和相机 D 实拍](https://www.cmse.gov.cn/fxrw/sz12/rwdt/202108/t20210820_48589.html)
@@ -155,3 +159,9 @@ GB/T 42042—2022 表 5、9、15 分别定义两个安装系与三个接合系�
 ```sh
 blender -b -P models/china-space-station/robot-arms/build_arms.py -- --from-blend --output station-candidate.glb
 ```
+
+## 上臂顺序
+
+[中国航天科技集团李学东在央视的说明](https://news.cctv.com/2025/06/27/ARTI0RODLZMb3bVQ82HsklT7250627.shtml)区分了先前的人工安装与神舟二十号引入自动脚限位器后的预置流程。[NASA 对国际空间站操作的分解](https://ntrs.nasa.gov/api/citations/20200003149/downloads/20200003149.pdf#page=16)也区分臂端定位、脚限位器安装和航天员进入。
+
+本软件将安装点与上臂点合并。臂端停稳后自动装配，航天员接近后手动确认锁靴。该流程简化了人工搬运与舱内外协同。

@@ -1,5 +1,11 @@
 # Changelog / 更新记录
 
+## v1.95 · 2026-12-04
+
+舱外用 F 抓握和松开舱体扶手，U 控制头灯或当前航天器的灯具。可手动开关舱门，地球背景沿用主时钟。握住扶手即可调臂，默认尽量靠近舱口，也可使用手调位置。停稳后装脚板，自动接近后手动锁靴。统一两种臂的载人朝向，脚板可选默认侧装或轴向安装。[操作说明](使用说明.md#航天员出舱) · [验证](docs/verification.md)
+
+Press F to grab or release a hull rail and U to toggle equipped lights. Hatch control and the live orbital background are available during EVA. Both arms use the same forward convention and offer side or axial footplate mounting.
+
 ## v1.94 · 2026-12-04
 
 普通版默认打开空间站主页面。从天和节点舱出舱时先抓住扶手，按空格松手。细化飞天航天服与推进背包，加入站体导航球、SAS 稳姿、RCS 开关和肩后驾驶。在同一操作卡连接双臂、选择单臂或组合臂、安装脚板并锁靴。十二个驾驶键支持平移和转向。机械臂接近关节限位时减速，载人动作受阻时撤回该步。[操作说明](使用说明.md#航天员出舱) · [验证](docs/verification.md)

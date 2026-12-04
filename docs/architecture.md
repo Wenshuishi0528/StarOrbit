@@ -1,6 +1,6 @@
 # 系统架构与状态边界
 
-适用版本 v1.94。作者 Wenshuishi。
+适用版本 v1.95。作者 Wenshuishi。
 
 本页说明当前源码的模块关系、状态归属和修改时需要保留的边界，按子系统组织。具体能力见[产品范围](product-scope.md)，字段见[数据格式与本机接口](formats.md)，操作见[使用手册](../使用说明.md)，执行结果见[验证指南](verification.md)。这里的结构描述不代表某一批已经完成运行验收。
 
@@ -64,7 +64,7 @@ Giuffrida 等为 Φ-Sat-1 的 CloudScout 云量分类器做了板级测试。输
 | 启动、站体装配、主循环 | `src/app.js`、`assembly.js`、`runtime-assets.js` | 模板模块、转轴、比例、启动恢复顺序；不能让首帧覆盖已保存翼角；新的全屏或模态视图要登记到帧分派表 |
 | 时间推进 | `sim-clock.js`、`simulation.js` | 多字段的播放、暂停交还和自绘视图推进只经共用函数；会话与场景恢复仍直接写字段 |
 | 舱外作业入口 | `station-work-entry.js` | 机械臂、转位、出舱与近站驾驶共用主输入。首次点击即预留工作台，资源加载完成后再检查当前任务。 |
-| 航天员 | `station-eva.js`、`station-eva-motion.js`、`station-eva-environment.js` | 从装配实例提取真实舱门及其局部米制坐标，用舱体、扶手、翼面和机械臂三角网格约束人体扫掠。角色与选装脚架分根。`station-eva-rcs.js` 共用人服质心和喷口几何，`station-eva-instruments.js` 将头盔坐标映射到站体导航球。锁靴后通过机械臂自由端与脚板之间的固定变换控制姿态。[使用方法](../使用说明.md#航天员出舱) |
+| 航天员 | `station-eva.js`、`station-eva-motion.js`、`station-eva-environment.js` | 从装配实例提取真实舱门及其局部米制坐标，用舱体、扶手、翼面和机械臂三角网格约束人体扫掠。角色与选装脚架分根。`station-eva-rcs.js` 共用人服质心和喷口几何，`station-eva-instruments.js` 将头盔坐标映射到站体导航球。`station-eva-handrails.js` 筛选舱体握点，检查接近路径并解算手套姿态。主时钟推进轨道，近身作业按实际时间更新。`spacecraft-lights.js` 和 `station-eva-light.js` 分别处理航天器灯和头灯。锁靴后通过机械臂自由端与脚板之间的固定变换控制姿态。[使用方法](../使用说明.md#航天员出舱) |
 | 舱段转位 | `station-transposition.js`、`station-transposition-clearance.js` | 预演克隆当前舱段或历史构型。专用双关节与七轴大臂分别驱动同一装配接口。在同一次确认操作中迁移实验舱并保存两侧接口和随舱设备。[工况与依据](station-arms.md#整舱转位) |
 | 空间站机械臂 | `station-arm.js`、`station-arm-frames.js`、`station-arm-servo.js`、`station-arm-operations.js`、`station-arm-pair.js` | 从装配树读取固定发射基准、舱面适配器和两条七轴链。按所选坐标系与关节组求解自由端位姿，检查扫过的路径，再更新关节、锁合和支撑状态。各舱实例独立保存。[结构与来源](station-arms.md) |
 | 腕摄与相机搬运引导 | `station-arm-guidance.js`、`station-arm-camera-guide.js` | 取当前自由端的真实镜头坐标给出方向修正，按视线、接口和占用情况筛选附近抓点。搬运引导从相机归属、停泊锁和对位测量推导当前动作，和手动操作共用规划与锁紧事务。 |

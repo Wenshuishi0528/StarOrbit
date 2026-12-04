@@ -91,6 +91,10 @@ export function createEvaObstacles(model, groups, hatch, footHardware) {
   let fixedTree, dynamicTree, hatchInv, gearTree;
   const gearRows = [];
   const convert = new Matrix4();
+  function updateFrame() {
+    model.updateWorldMatrix(true, false);
+    convert.copy(model.matrixWorld).invert().premultiply(sceneToMetres);
+  }
   function locate(row) {
     const { mesh } = row;
     mesh.updateWorldMatrix(true, false);
@@ -101,7 +105,7 @@ export function createEvaObstacles(model, groups, hatch, footHardware) {
   }
   function init() {
     model.updateWorldMatrix(true, true);
-    convert.copy(sceneToMetres).multiply(model.matrixWorld.clone().invert());
+    updateFrame();
     for (const group of Object.values(groups)) {
       function walk(mesh, dynamic) {
         if (!mesh.visible || mesh.name.startsWith('StationArmTeaching') || mesh.userData.evaRuntime)
@@ -129,11 +133,15 @@ export function createEvaObstacles(model, groups, hatch, footHardware) {
     hatchInv = nativeFrameToMetres(model, hatch.module, hatch.pose).invert();
   }
   function refresh() {
+    // A station flown on the main clock may translate and rotate between
+    // arm samples. Keep the moving meshes in the static hull's local frame.
+    updateFrame();
     for (const row of moving) locate(row);
     dynamicTree = partition(moving);
   }
   init();
   function updateEquipment(root) {
+    updateFrame();
     gearRows.length = 0;
     root?.traverseVisible((mesh) => {
       if (!mesh.isMesh || !mesh.geometry.attributes.position?.count) return;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { createEvaMotion } from '../src/station-eva-motion.js';
 import {
   EVA_COM,
@@ -324,6 +324,116 @@ assert.equal(passage.step(20).mode, 'inside');
   assert(rider.command('return').ok);
   assert.equal(rider.step(35).mode, 'inside');
 }
+
+// A narrow L-shaped clearance corridor connects two working ends only
+// through the exterior hatch hover point. Closing the second leg must
+// reject the transfer without moving the pilot down the first leg.
+{
+  let closed = false;
+  const support = new Matrix4().makeTranslation(4.17, 0.08, 0);
+  const pilot = createEvaMotion({
+    hatchFrame: () => origin,
+    footFrame: () => support,
+    sweep(a, b, r, { part }) {
+      if (part !== 'boots') return null;
+      const along = (axis) => Math.abs(a[axis]) < 0.01 && Math.abs(b[axis]) < 0.01;
+      return along('z') || (!closed && along('x')) ? null : { fraction: 0.5 };
+    },
+  });
+  pilot.command('exit');
+  const hover = pilot.step(12).position;
+  assert(pilot.command('approach-foot').ok);
+  assert(pilot.step(22).lockReady);
+  assert(pilot.command('dock-foot').ok);
+  assert.equal(pilot.step(3).mode, 'on-foot');
+  assert(pilot.command('leave-foot').ok);
+  assert(!pilot.step(6).departing);
+  support.makeTranslation(0, 0.08, 3.42);
+  closed = true;
+  const before = pilot.state();
+  assert.equal(pilot.command('approach-foot').reason, 'route-obstructed');
+  assert.deepEqual(pilot.state(), before);
+  closed = false;
+  assert(pilot.command('approach-foot').ok);
+  let visited = false;
+  for (let i = 0; i < 320 && pilot.state().mode === 'approaching-foot'; i++)
+    if (pilot.step(0.1).position.distanceTo(hover) < 0.02) visited = true;
+  assert(visited && pilot.state().lockReady);
+}
+
+// An external bar is a stationary contact in the host frame. It must
+// remain distinct from the halfway hold in the moving hatch corridor.
+{
+  let blocked = false;
+  const pilot = createEvaMotion({
+    hatchFrame: () => origin,
+    gripHeight: -0.85,
+    sweep: (_, __, r, { part }) => (blocked && part === 'pack' ? { fraction: 0.4 } : null),
+  });
+  const grip = {
+    p: new Vector3(0.49, 0.91, -0.28),
+    q: new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.91),
+  };
+  function leaveHatch() {
+    pilot.command('exit');
+    assert.equal(pilot.step(12).mode, 'holding');
+    assert(!pilot.railClear(grip) && !pilot.command('grab-rail', grip).ok);
+    assert(pilot.command('release-rail').ok);
+    assert.equal(pilot.step(10).mode, 'free');
+  }
+  leaveHatch();
+  assert.equal(pilot.command('grab-rail').reason, 'rail-unavailable');
+  assert(!pilot.railClear({ p: grip.p, q: new Quaternion(0, 0, 0, 0) }));
+  const start = pilot.state();
+  blocked = true;
+  assert(!pilot.railClear(grip));
+  assert.equal(pilot.command('grab-rail', grip).reason, 'route-obstructed');
+  assert.deepEqual(pilot.state(), start);
+  blocked = false;
+
+  // An unpowered, spinning pilot is stabilised before final approach.
+  pilot.command('toggle-sas');
+  pilot.step(0.5, { roll: 1, up: 1 });
+  pilot.command('toggle-rcs');
+  pilot.step(0.5);
+  assert(pilot.railClear(grip));
+  const selected = { p: grip.p.clone(), q: grip.q.clone() };
+  assert(pilot.command('grab-rail', selected).ok);
+  selected.p.y += 4; // later selections cannot move an engaged target
+  assert(pilot.state().rcs && pilot.state().mode === 'grabbing');
+  assert(!pilot.command('toggle-rcs').ok);
+  const locked = pilot.step(15, { forward: 1, pitch: 1 });
+  assert.equal(locked.mode, 'on-rail');
+  assert(locked.position.equals(grip.p) && locked.quaternion.angleTo(grip.q) < 1e-7);
+  assert(!locked.speed && !locked.angularVelocity.length() && !locked.thrusters && !locked.rcs);
+  assert.deepEqual(pilot.step(3, { forward: 1, pitch: 1 }), locked);
+  assert(pilot.command('release-rail').ok);
+  const released = pilot.step(0.5);
+  assert(released.mode === 'free' && released.rcs && !released.sas);
+  assert(released.centre.distanceTo(locked.centre) < 1e-8 && !released.speed);
+  assert(!released.angularVelocity.length() && !released.thrusters);
+
+  assert(pilot.command('grab-rail', grip).ok);
+  assert.equal(pilot.step(0.5).mode, 'on-rail');
+  assert(pilot.command('return').ok);
+  assert.equal(pilot.step(25).mode, 'inside');
+
+  leaveHatch();
+  assert(pilot.command('grab-rail', grip).ok);
+  pilot.step(0.5);
+  assert(pilot.command('brake').ok);
+  assert.equal(pilot.step(2).mode, 'free');
+  assert(pilot.command('grab-rail', grip).ok);
+  blocked = true;
+  const abort = pilot.step(1 / 30);
+  assert.equal(abort.reason, 'route-obstructed');
+  assert.equal(abort.mode, 'free');
+  blocked = false;
+  assert(pilot.command('grab-rail', grip).ok);
+  assert.equal(pilot.step(0.5).mode, 'grabbing');
+  assert(pilot.command('return').ok);
+  assert.equal(pilot.step(25).mode, 'inside');
+}
 console.log(
-  'EVA jet balance, COM flight, SAS hold, RCS coasting, ingress, swept avoidance, arm rates and automatic return passed.'
+  'EVA jet balance, COM flight, SAS hold, RCS coasting, ingress, rail grips, swept avoidance, arm rates and automatic return passed.'
 );

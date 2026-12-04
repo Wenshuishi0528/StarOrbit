@@ -2392,6 +2392,95 @@ export function createStationArmOperations({
     }
     return fail(blocker ? 'obstructed' : 'pose-unreachable', blocker);
   }
+  // Search nearby poses on the current branch. If the hatch is out of
+  // reach, retain a clear pickup pose or tilt the terminal off the berth.
+  function presentForEva(end, mounting, blocked, pickup) {
+    const a = arms.get(end.id),
+      carrier = end.combined && arms.get(end.armIds[0]);
+    const axes = end.workingEnd === 'wrist' ? [5, 4] : [1, 2];
+    if (mounting !== 'axial') axes.unshift(end.workingEnd === 'wrist' ? 6 : 0);
+    // After swapping Tianhe's ends the freed shoulder points directly
+    // at the cylinder. Present it along the hull first: a shallow angle
+    // can fit the standing crew but leave no entry from the node hatch.
+    const angles =
+      mounting === 'axial' && end.kind === 'TH' && end.workingEnd === 'shoulder'
+        ? [75, 95, 55, 35, 20, 115]
+        : [20, 35, 55, 75, 95, 115];
+    const previous = a.task.angles;
+    const full = (q) => (carrier ? [...carrier.task.angles, ...q] : q);
+    const start = full(previous);
+    let goal;
+    function clearPath(next) {
+      if (!a.task.applyCoordinatedPose(next)) return false;
+      const occupied = a.task.obstruction() || blocked(!!pickup);
+      a.task.applyCoordinatedPose(previous);
+      if (occupied) return false;
+      return carrier
+        ? !pairedSweep(carrier, a, start, full(next), false, ARM_SWEEP_DEGREES)
+        : !a.task.probe(previous, next);
+    }
+    try {
+      if (pickup) {
+        const initial = pickup.distance(),
+          candidates = [];
+        function consider(q) {
+          if (!a.task.applyCoordinatedPose(q)) return;
+          const distance = pickup.distance();
+          if (distance > 1.5 && distance < initial - 0.3) candidates.push({ q, distance });
+        }
+        for (let i = 0; i < previous.length; i++)
+          for (const delta of [-45, -20, 20, 45]) {
+            const q = previous.slice();
+            q[i] += delta;
+            consider(q);
+            // Flex the elbow while slewing the supported shoulder to
+            // reach over the hull instead of through its side.
+            if (end.workingEnd === 'wrist' ? i < 3 : i > 3)
+              for (const bend of [-35, 35]) {
+                const flexed = q.slice();
+                flexed[3] += bend;
+                consider(flexed);
+              }
+          }
+        a.task.applyCoordinatedPose(previous);
+        candidates.sort((a, b) => a.distance - b.distance);
+        let checked = 0;
+        for (const { q } of candidates) {
+          // Reject obviously blocked paths cheaply, then always run the
+          // ordinary fine sweep on any path we might commit.
+          if (a.task.probe(previous, q, 4)) continue;
+          if (++checked > 8) break;
+          if (!clearPath(q)) continue;
+          goal = full(q);
+          break;
+        }
+        if (!goal && !blocked()) return okay();
+      }
+      search: for (const angle of goal ? [] : angles) {
+        for (const index of axes) {
+          for (const sign of [1, -1]) {
+            const next = previous.slice();
+            next[index] += angle * sign;
+            if (clearPath(next)) {
+              goal = full(next);
+              break search;
+            }
+          }
+        }
+      }
+    } finally {
+      a.task.applyCoordinatedPose(previous);
+      blocked(); // Restore the EVA collision tree after the speculative poses.
+    }
+    if (!goal) return fail('foot-obstructed');
+    const owner = carrier ? carrier.id : undefined;
+    const res = begin(a.id, 'deploy', [
+      carrier ? { kind: 'pair-joints', owner, arm: a.id, q: goal } : joints(a.id, goal),
+      event('deployed', { owner, arm: a.id, trail: [start, goal] }),
+    ]);
+    if (res.ok && job) job.evaDeployment = true;
+    return res;
+  }
   function retrySteps(a, targetId, alternative = false) {
     const memo = a.carrierHome;
     const local = memo && find(memo.remote)?.moduleId === find(targetId)?.moduleId;
@@ -2614,6 +2703,18 @@ export function createStationArmOperations({
       )
         return fail('no-overlap');
       const steps = [];
+      // A tracking angle can clear the adapter rack but block the small arm
+      // during rendezvous. Establish the same swept wing corridor as a berth
+      // transfer before either arm leaves home, while both wings can still
+      // rotate. The normal job machinery also restores it on resume/retrace.
+      const core = armCore(a);
+      if (
+        wingTracking() &&
+        !arms.get(core)?.wingAssist &&
+        workWings.claim(core, true) &&
+        !workWings.ready(core)
+      )
+        steps.push({ kind: 'work-wings', arm: id, core });
       if (equipment.stage === 'rack')
         steps.push(reach(id, equipment.rackId), grip(id, which, 1), S('take', { owner: id }));
       if (verb === 'assemble' || equipment.stage === 'large')
@@ -2832,7 +2933,7 @@ export function createStationArmOperations({
     tool,
     jogTool,
     evaEnd,
-    prepareEva(id) {
+    prepareEva(id, mounting = 'side', blocked, pickup) {
       const end = evaEnd(id);
       if (!end?.available) return fail(end?.reason || 'no-arm');
       if (end.needsDeploy) {
@@ -2842,7 +2943,10 @@ export function createStationArmOperations({
       }
       const carrier = arms.get(end.armIds[0]);
       const hit = carrier.task.probe(carrier.task.angles, carrier.task.angles);
-      return hit ? fail('obstructed', hit) : okay();
+      if (hit) return fail('obstructed', hit);
+      return blocked && (pickup || blocked())
+        ? presentForEva(end, mounting, blocked, pickup)
+        : okay();
     },
     driveEva(id, axes, dt, options = {}) {
       const end = evaEnd(id);

@@ -1,3 +1,12 @@
+#craftLights {
+  margin-block: 6px;
+}
+:is(#settings-mission, #stationArmWindow, #stationEvaPanel, #freeFlightPanel)
+  button[data-craft-light][aria-pressed='true'] {
+  background: #3e351f;
+  border-color: #d3ae57;
+  color: #ffe29c;
+}
 .photo-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

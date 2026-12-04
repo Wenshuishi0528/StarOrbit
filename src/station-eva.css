@@ -86,6 +86,17 @@ body.station-eva-active
   background: transparent;
   border-color: transparent;
 }
+#stationEvaPanel .eva-head {
+  flex-wrap: wrap;
+}
+#stationEvaPanel #evaLamp {
+  border-color: #47616e;
+}
+#stationEvaPanel #evaLamp[aria-pressed='true'] {
+  background: #544521;
+  color: #fff3bd;
+  border-color: #e9cb70;
+}
 #evaControls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

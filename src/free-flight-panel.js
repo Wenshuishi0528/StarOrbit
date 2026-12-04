@@ -122,6 +122,7 @@ export function mountFreeFlightPanel({
     <button type="button" data-flight-action="fine" aria-keyshortcuts="CapsLock" data-ft="精细操纵 ×0.2 · Caps Lock"></button>
     <button type="button" data-flight-action="rcs-toggle" aria-keyshortcuts="R" data-ft="RCS 推进器 · R"></button>
     <button type="button" data-flight-action="damping" aria-keyshortcuts="T" data-ft="SAS 稳姿 · T"></button>
+    <button type="button" data-craft-light></button>
    </div>
    <p class="ff-tip" data-ft="SAS 只稳定姿态；平移制动需要 RCS。"></p>
    <div class="ff-guide-tools"><button type="button" data-flight-keyguide></button>

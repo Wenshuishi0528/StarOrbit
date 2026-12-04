@@ -6,7 +6,7 @@
 
 [**Launch in your browser**](https://wenshuishi0528.github.io/StarOrbit/) · [Download a published portable release](https://github.com/Wenshuishi0528/StarOrbit/releases/latest) · [User manual (Chinese)](使用说明.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
-**Author: Wenshuishi · Current source: v1.94 · Original content: [CC BY-NC 4.0](LICENSING.md)**
+**Author: Wenshuishi · Current source: v1.95 · Original content: [CC BY-NC 4.0](LICENSING.md)**
 
 From the Solar System, use **Explore scales** to jump to the stellar neighbourhood, Milky Way and extragalactic surveys. In **View settings**, turn on **All catalog stars** for a denser measured star field. Use **Label density** to choose how many names appear. [Universe atlas and data sources](assets/universe/README.md)
 

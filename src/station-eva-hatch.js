@@ -32,6 +32,7 @@ export function articulateEvaHatch(site) {
     pose.decompose(newDoor.position, newDoor.quaternion, newDoor.scale);
     const finish = new MeshStandardMaterial({ color: 0xbec9c7, metalness: 0.22, roughness: 0.64 });
     const cap = new Mesh(new SphereGeometry(1, 40, 18), finish);
+    cap.name = 'SZ_EVA_DOOR';
     cap.scale.set(r, 0.16, r);
     cap.position.y = 0.25;
     const handle = new Mesh(new BoxGeometry(0.31, 0.19, 1.04), finish);
@@ -108,6 +109,11 @@ export function articulateEvaHatch(site) {
     const open = Array.isArray(original) ? original.map(aperture) : aperture(original);
     modified.push({ mesh, original, open });
   });
+  // Hatch-local +Y points into space. A negative swing from the -X
+  // rim takes the leaf into the airlock, as shown by the Tianhe and
+  // Wentian onboard views. Hinge azimuth and station stops are estimates.
+  // Shenzhou uses the documented Shenzhou VII inward 100-degree stop.
+  const openAngle = type === 'SZ' ? (100 * Math.PI) / 180 : 1.65;
   const swing = new Matrix4(),
     move = new Matrix4(),
     hinge = new Matrix4().makeTranslation(-r, 0, 0),
@@ -123,7 +129,7 @@ export function articulateEvaHatch(site) {
     previous = amount;
     swing
       .copy(hinge)
-      .multiply(move.makeRotationZ(-(type === 'SZ' ? (100 * Math.PI) / 180 : 1.65) * amount))
+      .multiply(move.makeRotationZ(-openAngle * amount))
       .multiply(undo);
     for (const { mesh, rest, before, after } of mounted) {
       if (amount > 0) move.copy(before).multiply(swing).multiply(after);

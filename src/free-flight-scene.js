@@ -501,6 +501,7 @@ export function createFreeFlightScene(sim, { templates, meta }, snapshot) {
   fit();
   return {
     definitions: assembly.definitions,
+    lightRoot: assembly.root,
     collides: (before, after, def, allShips = states, limits) =>
       assembly.collides(before, after, def, allShips, limits),
     update,

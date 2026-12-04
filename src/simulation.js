@@ -402,10 +402,15 @@ export class Simulation {
   }
   controlUI() {
     if (!this.capabilities.solarArrays) return;
-    $('trackingStatus').textContent = this.auto
-      ? t('全舱自动追日 · 计算姿态')
-      : t('手动控制 · 角度保持');
+    const workingOutside = !!this.eva?.active;
+    $('trackingStatus').textContent = workingOutside
+      ? t('出舱期间保持翼角')
+      : this.auto
+        ? t('全舱自动追日 · 计算姿态')
+        : t('手动控制 · 角度保持');
+    $('rotationControls').inert = workingOutside;
     $('linkLabs').disabled =
+      workingOutside ||
       this.auto ||
       !(this.api.labs().length > 1 && ['WT', 'MT'].includes(this.api.types[this.api.state.target]));
     $('rotationControls').classList.toggle('auto-controls', this.auto);
@@ -589,11 +594,14 @@ export class Simulation {
         (dirty || poseDirty || (wall - this.lastSolve > 700 && q.t !== this.lastSolveTime));
     // Continue pointing through eclipse; illumination only scales lighting and received flux.
     if (solve && this.xuntian?.formation) this.tracker.refreshPose('freeXT');
-    if (this.auto && solve) {
+    // Leave the EVA swept corridor intact. Explicit arm jobs may still
+    // drive their own clearance poses, independent of sun tracking.
+    const tracking = this.auto && !this.eva?.active;
+    if (tracking && solve) {
       this.tracker.solve(q.sunLocal, $('occlusion').checked);
       this.lastSolve = wall;
     }
-    if (this.capabilities.solarArrays && this.auto && !scrubbing)
+    if (this.capabilities.solarArrays && tracking && !scrubbing)
       this.tracker.advance((this.time - old) / 1000, this.snap, q.sunLocal);
     if (solve) {
       this.tracker.measure(q.sunLocal, q.illumination, $('occlusion').checked);

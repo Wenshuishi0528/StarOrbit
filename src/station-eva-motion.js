@@ -22,8 +22,8 @@ const stowed = suitBounds(0),
 export function evaBodySpheres(pack) {
   return pack === 1 ? deployed : pack === 0 ? stowed : suitBounds(pack);
 }
-const hatchStandoff = 0.72,
-  footStandoff = 0.64;
+const hatchStandoff = 0.72;
+export const footStandoff = 0.64;
 const maxSpeed = 0.64,
   acceleration = 0.42,
   brakePower = 0.67;
@@ -177,21 +177,37 @@ export function createEvaMotion({
     }
     return null;
   }
-  function plan(to) {
-    const here = current();
+  function plan(to, here = current()) {
     if (!bodyPath(here, to)) return [to];
     // Leave each piece of hardware along its own surface normal first. A
     // route around the node can then turn in open space with head clearance.
     const a = up.clone().applyQuaternion(here.q),
       b = up.clone().applyQuaternion(to.q);
+    const detours = [];
     for (const height of [1.2, 2.5, 4, 6]) {
       const start = copyPose(here.p.clone().addScaledVector(a, height), here.q);
       const end = copyPose(to.p.clone().addScaledVector(b, height), to.q);
       if (bodyPath(here, start) || bodyPath(end, to)) continue;
+      if (!bodyPath(start, end)) return [start, end, to];
+      detours.push([start, end]);
+    }
+    for (const [start, end] of detours) {
       const crossing = bridge(start, end);
       if (crossing) return [start, ...crossing, to];
     }
     return bridge(here, to);
+  }
+  function viaHatch(to) {
+    // When switching arms, the new working end may be across both the
+    // station and its arrays. Split the flight at the original exterior
+    // hover pose. Neither leg may use the hatch passage exemptions.
+    const hover = outside();
+    if (!hover || (position.distanceTo(hover.p) < 0.01 && quaternion.angleTo(hover.q) < 0.01))
+      return null;
+    const first = plan(hover);
+    if (!first) return null;
+    const second = plan(to, hover);
+    return second ? [...first, ...second] : null;
   }
   function reverseTrail(goal) {
     const waypoints = [current(), ...trail.slice().reverse(), goal],
@@ -265,20 +281,37 @@ export function createEvaMotion({
     reason = null;
     return ok();
   }
-  function departureIssue() {
-    const goal = framePose(footFrame(), footStandoff);
-    if (!goal) return 'foot-unavailable';
-    // Keep both catches locked until the side pods and the complete lift
-    // off the plate are clear. The pilot can still turn or back out the arm.
+  function canDeploy(passage = null) {
+    if (pack === 1) return true;
     const body = evaBodySpheres(pack);
     const at = ([, y, , x, z]) => new Vector3(x, y, z).applyQuaternion(quaternion).add(position);
     for (let i = 0; i < body.length; i++) {
       const [part, , r] = deployed[i];
       if (part !== 'pack' && part !== 'body') continue;
-      if (sweep(at(body[i]), at(deployed[i]), r, { part, mode, passage: 'foot' }))
-        return 'departure-obstructed';
+      if (sweep(at(body[i]), at(deployed[i]), r, { part, mode, passage })) return false;
     }
+    return true;
+  }
+  function departureIssue() {
+    const goal = framePose(footFrame(), footStandoff);
+    if (!goal) return 'foot-unavailable';
+    // Keep both catches locked until the side pods and the complete lift
+    // off the plate are clear. The pilot can still turn or back out the arm.
+    if (!canDeploy('foot')) return 'departure-obstructed';
     return collision(current(), goal, 'foot', deployed) ? 'departure-obstructed' : null;
+  }
+  function railIssue(contact) {
+    if (mode !== 'free' || departing) return 'autopilot-active';
+    if (
+      !contact?.p?.isVector3 ||
+      !Number.isFinite(contact.p.lengthSq()) ||
+      !contact?.q?.isQuaternion ||
+      !(Math.abs(contact.q.lengthSq() - 1) < 1e-5)
+    )
+      return 'rail-unavailable';
+    // The glove may reach the selected bar. The rest of the suit receives
+    // no collision exemption, including at the intended final pose.
+    return !canDeploy() || bodyPath(current(), contact) ? 'route-obstructed' : null;
   }
   function returnHome() {
     const goal = outside();
@@ -307,7 +340,7 @@ export function createEvaMotion({
     else planReturn(goal);
     return ok();
   }
-  function command(action) {
+  function command(action, contact) {
     if (action === 'return') return returnHome();
     if (mode === 'holding') {
       if (action === 'enter') return moveThroughHatch('entering');
@@ -331,6 +364,23 @@ export function createEvaMotion({
     }
     if (mode === 'inside' || mode === 'entering' || mode === 'exiting')
       return failed('inside-airlock');
+    if (action === 'grab-rail') {
+      const issue = railIssue(contact);
+      if (issue) return failed(issue);
+      mode = 'grabbing';
+      route = [copyPose(contact.p, contact.q)];
+      hold = null;
+      packTarget = 1;
+      braking = velocity.lengthSq() > 0 || angularVelocity.lengthSq() > 0;
+      reason = null;
+      return ok();
+    }
+    if (action === 'release-rail' && mode === 'on-rail') {
+      rest();
+      mode = 'free';
+      reason = null;
+      return ok();
+    }
     if (action === 'brake') {
       if (mode === 'on-foot') return ok();
       mode = 'free';
@@ -372,7 +422,7 @@ export function createEvaMotion({
       const foot = framePose(footFrame(), footStandoff);
       if (!foot) return failed('foot-unavailable');
       if (action === 'dock-foot' && !bootReady()) return failed('outside-foot-window');
-      const path = action === 'dock-foot' ? [] : plan(foot);
+      const path = action === 'dock-foot' ? [] : plan(foot) || viaHatch(foot);
       if (!path) return failed('route-obstructed');
       route = path;
       nearFoot = action === 'dock-foot';
@@ -570,6 +620,7 @@ export function createEvaMotion({
       logTrail();
       return;
     }
+    if (mode === 'on-rail') return;
     // A powered automatic manoeuvre must wait for the jet rails to open.
     if ((mode !== 'free' || departing) && pack < 1) {
       if (velocity.lengthSq() || angularVelocity.lengthSq()) drift(velocity, angularVelocity, dt);
@@ -577,6 +628,32 @@ export function createEvaMotion({
     }
     if (mode === 'free') {
       free(dt, input);
+      return;
+    }
+    if (mode === 'grabbing') {
+      const goal = route[0];
+      if (braking) {
+        // Initial drift can change the line to the rail. Settle first,
+        // then verify the actual approach before moving towards the grip.
+        const v = toward(velocity.clone(), zero, brakePower * dt),
+          w = toward(angularVelocity.clone(), zero, spinBrake * dt);
+        fire(v, w, dt);
+        if (drift(v, w, dt)) return abort('route-obstructed');
+        logTrail();
+        if (v.lengthSq() || w.lengthSq()) return;
+        braking = false;
+        if (bodyPath(current(), goal)) abort('route-obstructed');
+        return;
+      }
+      if (steer(goal, dt, null, 0.28)) return abort('route-obstructed');
+      logTrail();
+      if (stoppedAt(goal, 0.002) && quaternion.angleTo(goal.q) < 0.003) {
+        if (advance(goal)) return abort('route-obstructed');
+        mode = 'on-rail';
+        route = [];
+        rest();
+        logTrail(true);
+      }
       return;
     }
     if (mode === 'returning' && returnFromFoot) {
@@ -611,7 +688,12 @@ export function createEvaMotion({
       if (retry && retry.length > 1) {
         route.splice(0, 1, ...retry);
         velocity.setScalar(0);
-      } else abort('route-obstructed');
+      } else {
+        const transfer = foot && !nearFoot && viaHatch(final);
+        if (!transfer) return abort('route-obstructed');
+        route = transfer;
+        rest();
+      }
       return;
     }
     if (foot) logTrail();
@@ -655,7 +737,7 @@ export function createEvaMotion({
       backpack: pack,
       packTarget,
       sas,
-      rcs: !!packTarget,
+      rcs: !!packTarget && mode !== 'on-rail',
       jets: jets.slice(),
       thrusters: Math.max(...jets),
       reason,
@@ -668,6 +750,12 @@ export function createEvaMotion({
   }
   return {
     command,
+    canApproach(feet) {
+      const goal = framePose(feet, footStandoff);
+      if (!goal) return false;
+      return mode === 'holding' ? !!plan(goal, outside()) : !!(plan(goal) || viaHatch(goal));
+    },
+    railClear: (contact) => !railIssue(contact),
     state,
     step(dt, input = {}) {
       if (!Number.isFinite(dt) || dt <= 0) return state();

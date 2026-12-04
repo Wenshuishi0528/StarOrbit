@@ -1,7 +1,8 @@
-<div class="eva-head"><h2 id="evaTitle" data-eva-text="航天员出舱"></h2><button type="button" id="evaCollapse" aria-expanded="true" aria-controls="evaControls" data-eva-text="收起操作卡"></button></div>
+<div class="eva-head"><h2 id="evaTitle" data-eva-text="航天员出舱"></h2><button id="evaLamp" type="button" aria-keyshortcuts="U" data-eva-text="头灯 · U"></button><button type="button" id="evaCollapse" aria-expanded="true" aria-controls="evaControls" data-eva-text="收起操作卡"></button></div>
 <div id="evaControls">
   <label class="eva-field"><span data-eva-text="出舱气闸"></span><select id="evaHatch"></select></label>
   <p id="evaStatus" role="status"></p>
+  <button type="button" id="evaGrab" aria-keyshortcuts="F"></button>
   <div id="evaTabs">
     <button type="button" data-page="flight" data-eva-text="导航球" aria-controls="evaInstrument"></button>
     <button type="button" data-page="arm" data-eva-text="搭载机械臂" aria-controls="evaFoot"></button>
@@ -11,6 +12,7 @@
     <button type="button" id="evaExit" class="eva-primary" data-eva-text="打开气闸并出舱"></button>
     <button type="button" id="evaLetGo" class="eva-primary" aria-keyshortcuts="Space" data-eva-text="松手离舱 · 空格"></button>
     <button type="button" id="evaEnter" class="eva-primary" data-eva-text="从舱门进入"></button>
+    <button type="button" id="evaDoor"></button>
     <button type="button" id="evaHome" aria-keyshortcuts="Home" data-eva-text="自动回舱"></button>
   </div>
   <div class="eva-readings"><span data-eva-text="距舱门"></span><output id="evaRange"></output><span data-eva-text="速度"></span><output id="evaVelocity"></output></div>
@@ -30,6 +32,14 @@
   </section>
   <details id="evaFoot" open><summary data-eva-text="搭载机械臂"></summary>
     <label class="eva-field"><span data-eva-text="作业机械臂"></span><select id="evaSupport" aria-describedby="evaFootHint"></select></label>
+    <label class="eva-field"><span data-eva-text="上臂点"></span><select id="evaPickup">
+      <option value="hatch" data-eva-text="尽量靠近舱口"></option>
+      <option value="current" data-eva-text="当前臂端位置"></option>
+    </select></label>
+    <label class="eva-field"><span data-eva-text="脚板安装"></span><select id="evaMount">
+      <option value="side" data-eva-text="侧装 · 身体垂直臂端"></option>
+      <option value="axial" data-eva-text="轴向 · 身体沿臂端"></option>
+    </select></label>
     <div class="eva-action-row" id="evaPreparation">
       <button type="button" id="evaPair"></button>
       <button type="button" id="evaPairPause"></button>
@@ -49,5 +59,6 @@
     <label class="eva-fine"><input id="evaFine" type="checkbox"><span data-eva-text="低速精调"></span></label>
   </details>
   <label class="eva-field"><span><span data-eva-text="观察角度"></span> · V</span><select id="evaView" aria-keyshortcuts="V"><option value="follow" data-eva-text="跟随航天员"></option><option value="chase" data-eva-text="肩后驾驶"></option><option value="helmet" data-eva-text="头盔视角"></option><option value="external" data-eva-text="外部视角"></option></select></label>
+  <button type="button" data-craft-light></button>
   <button type="button" id="evaEnd" data-eva-text="结束出舱作业"></button>
 </div>

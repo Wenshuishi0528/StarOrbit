@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-import { Group, Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { Group, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { meshBoundsTree } from '../src/mesh-bounds-tree.js';
 import { assemblyPresetSlots, describeAssembly, placementMatrices } from '../src/assembly.js';
@@ -13,6 +13,7 @@ import {
 } from '../src/station-eva-environment.js';
 import { articulateEvaHatch } from '../src/station-eva-hatch.js';
 import { createEvaActor } from '../src/station-eva-actor.js';
+import { createHandrails } from '../src/station-eva-handrails.js';
 import { EVA_JETS, evaPodCenter } from '../src/station-eva-rcs.js';
 import { createArmExercise, readArmRig, stationObstacles } from '../src/station-arm-rig.js';
 import { createStationArmOperations } from '../src/station-arm-operations.js';
@@ -55,6 +56,28 @@ for (const site of sites) {
   const hatch = () => nativeFrameToMetres(model, site.module, site.pose);
   const original = site.door.matrix.clone();
   const closed = site.door.material;
+  // Test the moving leaf itself, not just its pivot or the hatch frame.
+  // In the native module mesh, Tianhe exits at +Z, Wentian/Shenzhou at -Z.
+  const leaf = site.type === 'SZ' ? site.module.getObjectByName('SZ_EVA_DOOR') : site.door;
+  leaf.geometry.computeBoundingBox();
+  const centre = () =>
+    site.module.worldToLocal(leaf.localToWorld(leaf.geometry.boundingBox.getCenter(new Vector3())));
+  const rest = centre(),
+    rotation = leaf.getWorldQuaternion(new Quaternion());
+  for (const t of [0.1, 0.5, 1, 0.5, 0]) {
+    door.set(t);
+    const delta = centre().sub(rest).divideScalar(VIEW_UNITS_PER_METRE);
+    if (!t) assert(delta.length() < 1e-7, site.id + ' must reseat its leaf');
+    else {
+      assert((site.type === 'TH' ? -delta.z : delta.z) > 0.05, site.id + ' must open inward');
+      if (t === 1) {
+        assert(Math.hypot(delta.x, delta.y) > 0.4, site.id + ' must swing to the side');
+        const angle = rotation.angleTo(leaf.getWorldQuaternion(new Quaternion()));
+        if (site.type === 'SZ') assert(Math.abs(angle - (100 * Math.PI) / 180) < 1e-7);
+        else assert(angle >= Math.PI / 2);
+      }
+    }
+  }
   door.set(1);
   if (site.type !== 'SZ') assert(!original.equals(site.door.matrix));
   const motion = createEvaMotion({ hatchFrame: hatch, sweep: env.sweep });
@@ -125,7 +148,7 @@ operations.state('TH');
   const cabinHatch = hatchLocations(have, kinds).find((h) => h.id === 'TH_WENTIAN');
   const workspace = {
     evaEnd: (id) => operations.evaEnd(id),
-    prepareEva: (id) => operations.prepareEva(id),
+    prepareEva: (...args) => operations.prepareEva(...args),
     driveEva: (...args) => operations.driveEva(...args),
     pairEva: (large, small, separate) =>
       operations.command(large, separate ? 'separate' : 'assemble', small),
@@ -193,8 +216,29 @@ operations.state('TH');
   assert(session.command('exit').ok);
   session.tick(15);
   assert.equal(session.read().mode, 'holding');
+  assert(!session.command('toggle-door').ok);
+  assert(session.command('toggle-lamp').ok);
+  session.view('helmet');
+  assert(live.getObjectByName('EvaHelmetLight').visible);
+  assert(!live.getObjectByName('EVA_SUIT').visible);
+  session.view('follow');
   session.command('release-rail');
   session.tick(12);
+  // A piloted station can move in the orbit scene while the suit and
+  // camera remain at rest relative to the actual host module.
+  const eye = live.worldToLocal(camera.position.clone());
+  const aim = live.worldToLocal(mainControls.target.clone());
+  live.position.set(81, -19, 5);
+  live.rotation.set(-0.3, 0.41, 0.8);
+  session.tick(0.1);
+  assert(eye.distanceTo(live.worldToLocal(camera.position.clone())) < 1e-7);
+  assert(aim.distanceTo(live.worldToLocal(mainControls.target.clone())) < 1e-7);
+  live.position.set(0, 0, 0);
+  live.rotation.set(0, 0, 0);
+  session.tick(0.1);
+  assert(session.command('toggle-door').ok);
+  session.tick(1);
+  assert.equal(session.read().hatchAmount, 0);
   session.input({ up: 1 });
   session.tick(0.9);
   session.input({});
@@ -269,9 +313,30 @@ operations.state('TH');
   assert.equal(until((s) => !s.pairing).supportId, 'TH_WENTIAN');
   assert(session.command('exit').ok);
   until((s) => s.mode === 'holding');
-  session.command('release-rail');
-  until((s) => s.mode === 'free');
+  assert(session.read().canApproach && session.read().canSelectSupport);
+  assert(session.command('pickup-current').ok);
+  assert(session.command('pickup-hatch').ok);
+  const hatch = hatchLocations(have, kinds).find((h) => h.id === 'TH');
+  const hover = new Vector3(0, 0.72, 0).applyMatrix4(
+    nativeFrameToMetres(live, hatch.module, hatch.pose)
+  );
+  const pickupRange = () =>
+    new Vector3()
+      .setFromMatrixPosition(
+        nativeFrameToMetres(live, operations.evaEnd('TH_WENTIAN').tip).multiply(
+          crew.offsetFor('WT')
+        )
+      )
+      .distanceTo(hover);
+  const beforePickup = pickupRange();
   assert(!session.command('pair').ok);
+  assert(session.command('install-foot').ok);
+  until((s) => {
+    assert.equal(s.mode, 'holding');
+    if (s.armMoving) assert(!live.getObjectByName('EVA_FOOT_RESTRAINT'));
+    return s.footInstalled;
+  });
+  assert(pickupRange() < beforePickup - 0.3);
   assert(session.command('approach-foot').ok);
   until((s) => s.canLock);
   assert(session.command('dock-foot').ok);
@@ -304,6 +369,26 @@ operations.state('TH');
 }
 assert(!operations.busy && !operations.reason);
 const worn = createEvaActor(suit, live);
+// Use the physical roll joint and hand-eye camera to define "forward".
+// Check both support choices, including the original shoulder after joining.
+function checkFacing(rig, tip, feet) {
+  const wrist = tip === rig.tip;
+  const joint = rig.joints[wrist ? 6 : 0].node;
+  const camera = wrist ? rig.wrist : rig.baseCamera;
+  const front = tip
+    .getWorldPosition(new Vector3())
+    .sub(joint.getWorldPosition(new Vector3()))
+    .normalize();
+  const rider = new Vector3(0, 0, 1).transformDirection(feet).transformDirection(live.matrixWorld);
+  camera.updateWorldMatrix(true, false);
+  const optical = new Vector3(0, 0, -1).transformDirection(camera.matrixWorld);
+  assert(rider.dot(front) > 0.99999 && rider.dot(optical) > 0.99999, tip.name);
+}
+for (const id of ['TH', 'TH_WENTIAN']) {
+  const rig = rigs.get(id);
+  for (const tip of [rig.tip, rig.baseTip])
+    checkFacing(rig, tip, nativeFrameToMetres(live, tip).multiply(worn.offsetFor(rig.type)));
+}
 const liveTip = operations.tool('TH').tip;
 const foot = () => nativeFrameToMetres(live, liveTip).multiply(worn.offset);
 worn.placeRestraint(nativeFrameToMetres(live, liveTip), 1);
@@ -408,10 +493,14 @@ function verifySmallRide(id, workingEnd, combined) {
   }
   assert(gap > 0.0001 && gap < 0.001, 'The sleeve must fit the real metal ring on either free end');
   assert(feet.equals(tip().multiply(worn.offsetFor('WT'))));
-  const obstacles = createEvaObstacles(live, have, smallHatch);
+  verifyRide(id, end, feet, smallHatch);
+}
+function verifyRide(id, end, feet, site) {
+  checkFacing(rigs.get(end.id), end.tip, feet);
+  const obstacles = createEvaObstacles(live, have, site);
   obstacles.updateEquipment(worn.restraint);
   const pilot = createEvaMotion({
-    hatchFrame: () => nativeFrameToMetres(live, smallHatch.module, smallHatch.pose),
+    hatchFrame: () => nativeFrameToMetres(live, site.module, site.pose),
     footFrame: () => feet,
     sweep: obstacles.sweep,
   });
@@ -426,7 +515,9 @@ function verifySmallRide(id, workingEnd, combined) {
   advance('dock-foot', 'on-foot');
   const prior = pilot.state().position;
   const jog = operations.driveEva(id, { forward: -1 }, 0.08, {
+    bootOffset: worn.offsetFor(end.kind),
     payloadObstruction(before, after) {
+      obstacles.refresh();
       const relativeFeet = (m) => {
         const p = new Vector3().setFromMatrixPosition(m).multiplyScalar(0.2);
         return new Matrix4().extractRotation(m).setPosition(p).multiply(worn.offsetFor(end.kind));
@@ -449,8 +540,9 @@ function verifySmallRide(id, workingEnd, combined) {
       return null;
     },
   });
-  assert(jog.moved, workingEnd + ' ' + jog.reason);
-  feet = worn.placeRestraint(tip(), 1, end.kind);
+  assert(jog.moved, end.workingEnd + ' ' + jog.reason);
+  feet = worn.placeRestraint(nativeFrameToMetres(live, end.tip), 1, end.kind);
+  checkFacing(rigs.get(end.id), end.tip, feet);
   obstacles.refresh();
   obstacles.updateEquipment(worn.restraint);
   assert(pilot.step(0.05).position.distanceTo(prior) > 0.012);
@@ -458,8 +550,98 @@ function verifySmallRide(id, workingEnd, combined) {
   advance('return', 'inside');
   worn.placeRestraint(null);
   assert(!live.getObjectByName('EVA_WT_REMOVABLE_SHOE'));
+  verifyAxial(id);
+}
+// Seat the axial flange, ride and return on both independent ends and
+// on the coupled arm. Check the real open jaws, locks and bearing faces.
+function verifyAxial(id) {
+  const site = hatchLocations(have, kinds)[0];
+  const env = createEvaObstacles(live, have, site);
+  const end = operations.evaEnd(id);
+  const label = end.kind + ' ' + end.workingEnd + (end.combined ? ' pair' : '');
+  const blocked = () => worn.boardingObstruction(end, 'axial', env);
+  assert(operations.prepareEva(end.id, 'axial', blocked).ok, label);
+  for (let i = 0; i < 500 && operations.busy; i++) operations.tick(0.25);
+  assert(!operations.busy && !operations.reason && !blocked(), label);
+  const terminal = rigs.get(end.id).root;
+  const prefix = 'ARM_' + end.kind + (end.workingEnd === 'wrist' ? '_' : '_BASE_');
+  const parts = [];
+  for (const name of [
+    'FACE',
+    'DRAW',
+    'SNARE_RING',
+    'GRIP_1',
+    'GRIP_2',
+    'GRIP_3',
+    'LOCK_1',
+    'LOCK_2',
+    'LOCK_3',
+    'LOCK_4',
+  ]) {
+    terminal.getObjectByName(prefix + name)?.traverseVisible((node) => {
+      if (node.isMesh) parts.push(node);
+    });
+  }
+  const tip = nativeFrameToMetres(live, end.tip);
+  let feet,
+    gap = Infinity;
+  for (const progress of [0, 0.55, 0.87, 1]) {
+    feet = worn.placeRestraint(tip, progress, end.kind, 'axial');
+    live.updateMatrixWorld(true);
+    const adapter = worn.restraint.getObjectByName('EVA_AXIAL_ADAPTER');
+    for (const plate of adapter.children) {
+      const tree = meshBoundsTree(plate.geometry);
+      for (const part of parts) {
+        meshBoundsTree(part.geometry);
+        const local = plate.matrixWorld.clone().invert().multiply(part.matrixWorld);
+        assert(!tree.intersectsGeometry(part.geometry, local), label + ' ' + part.name);
+        if (progress === 1 && plate.name === 'EVA_AXIAL_FLANGE') {
+          const near = tree.closestPointToGeometry(part.geometry, local, {}, undefined, 0, 0.01);
+          if (near) gap = Math.min(gap, near.distance);
+        }
+      }
+    }
+  }
+  assert(gap > 0.0001 && gap < 0.001, label + ' axial face fit');
+  const outward = new Vector3(0, 0, -1).transformDirection(tip);
+  assert(new Vector3(0, 1, 0).transformDirection(feet).distanceTo(outward) < 1e-6);
+  assert(Math.abs(new Vector3(0, 0, 1).transformDirection(feet).dot(outward)) < 1e-6);
+  env.updateEquipment(worn.restraint);
+  const pilot = createEvaMotion({
+    hatchFrame: () => nativeFrameToMetres(live, site.module, site.pose),
+    footFrame: () => feet,
+    sweep: env.sweep,
+  });
+  for (const [action, mode] of [
+    ['exit', 'free'],
+    ['approach-foot', 'free'],
+    ['dock-foot', 'on-foot'],
+    ['return', 'inside'],
+  ]) {
+    assert(pilot.command(action).ok, label + ' ' + action);
+    for (let i = 0; i < 700 && pilot.state().mode !== mode; i++) pilot.step(0.25);
+    assert.equal(pilot.state().mode, mode, label + ' ' + action + ' ' + pilot.state().reason);
+  }
+  worn.placeRestraint(null);
+  assert(!live.getObjectByName('EVA_AXIAL_ADAPTER'));
 }
 worn.placeRestraint(null);
+verifyAxial('TH');
+finishWork('TH', 'park');
+finishWork('TH', 'grapple', 'TH:TH_RESOURCE');
+finishWork('TH', 'step');
+finishWork('TH', 'deploy');
+// Back off the shell before mounting the freed shoulder: the ordinary
+// unberthing stroke makes room for the jaws but not a standing astronaut.
+for (let i = 0; i < 32; i++) assert(operations.jogTool('TH', { forward: -1 }, 0.12).moved);
+const reverseEnd = operations.evaEnd('TH');
+assert.equal(reverseEnd.workingEnd, 'shoulder');
+verifyRide(
+  'TH',
+  reverseEnd,
+  worn.placeRestraint(nativeFrameToMetres(live, reverseEnd.tip), 1, 'TH'),
+  hatchLocations(have, kinds)[0]
+);
 finishWork('TH', 'park');
 assert(operations.evaEnd(wt).needsDeploy);
 finishWork(wt, 'deploy');
@@ -538,6 +720,58 @@ assert(!model.getObjectByName('EVA_FOOT_RESTRAINT'));
       'Soles stay at the measured restraint anchors'
     );
   }
+}
+// Handholds come from real station hardware. Validate the IK against
+// the rendered glove on a rotated host, after applying the live animation.
+for (const type of ['TH', 'WT']) {
+  const site = sites.find((s) => s.type === type);
+  const env = createEvaObstacles(model, groups, site);
+  const door = articulateEvaHatch(site);
+  door.set(1);
+  const rails = createHandrails(crew, model, groups);
+  const m = createEvaMotion({
+    hatchFrame: () => nativeFrameToMetres(model, site.module, site.pose),
+    sweep: env.sweep,
+  });
+  assert(m.command('exit').ok);
+  const outside = m.step(15);
+  assert.equal(
+    rails.find(outside, () => false, env.sweep),
+    null
+  );
+  const c = rails.find(outside, m.railClear, env.sweep);
+  assert.equal(c?.id, site.id);
+  assert(c.distance < 2.2);
+  assert.match(c.name, type === 'TH' ? /FLARED_GUARD/ : /adjacent_handhold/);
+  rails.pose(outside, c);
+  const mark = crew.metres.getObjectByName('EVA_RAIL_TARGET');
+  assert(mark.visible);
+  assert(m.command('grab-rail', c).ok);
+  const held = m.step(15);
+  assert.equal(held.mode, 'on-rail');
+  crew.update(held, 0.3);
+  const glove = crew.suit.getObjectByName('EVA_HAND_' + c.hand);
+  const rest = glove.quaternion.clone();
+  rails.pose(held, c);
+  assert(!mark.visible);
+  const grip = new Vector3(c.hand === 'L' ? -0.04 : 0.04, -0.118, 0.023);
+  crew.metres.worldToLocal(glove.localToWorld(grip));
+  assert(grip.distanceTo(c.point) < 1e-6);
+  const heldWrist = glove.quaternion.clone();
+  rails.restore();
+  assert(glove.quaternion.equals(rest));
+  assert(m.command('release-rail').ok);
+  rails.pose(m.state(), null, 0.1);
+  assert(glove.quaternion.angleTo(rest) < heldWrist.angleTo(rest));
+  assert(glove.quaternion.angleTo(rest) > 0.05, 'Wrist eases back when released');
+  rails.restore();
+  rails.pose(m.state(), null, 0.12);
+  assert(glove.quaternion.equals(rest));
+  assert(m.command('return').ok);
+  assert.equal(m.step(45).mode, 'inside');
+  rails.dispose();
+  assert(!crew.metres.getObjectByName('EVA_RAIL_TARGET'));
+  door.dispose();
 }
 crew.dispose();
 assert(!model.getObjectByName('StationEvaCrew'));

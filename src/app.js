@@ -18,6 +18,7 @@ import { installMainFlight } from './main-flight.js';
 import { flightVessel } from './free-flight-vessels.js';
 import { startupStatus } from './startup-status.js';
 import { installFreeFlight } from './free-flight.js';
+import { installSpacecraftLights } from './spacecraft-lights.js';
 import { installXuntianScope } from './xuntian-scope.js';
 import { installFlightLab } from './flight-lab.js';
 import { installVisitorCounter } from './visitor-widget.js';
@@ -366,6 +367,7 @@ function applyConfig() {
   syncControls();
   sim?.rebuild();
   sim?.stationArms?.rebuild();
+  sim?.craftLights?.sync(true);
 }
 function applyAngles() {
   for (const k of Object.keys(groups)) {
@@ -408,7 +410,7 @@ function linkSign(a, from, to) {
 function changeAngle(a, value) {
   const k = state.target;
   if (!groups[k]?.visible || !rig[k][a]) return;
-  if (sim?.tracker?.heldAngle(k, a) !== undefined) {
+  if (sim?.eva?.active || sim?.tracker?.heldAngle(k, a) !== undefined) {
     syncControls();
     return;
   }
@@ -659,7 +661,15 @@ const stationTagPlacer = createSpacecraftLabelPlacer({ stage, root: document });
 //   ownsStage：该视图自己调整共用画布尺寸，主循环不再改动；
 //   tick：该视图自行绘制，需要时用 advanceClock 推进时间。
 const frameOwners = [
-  { active: () => sim?.eva?.active, holdsClock: true, tick: (wall, dt) => sim.eva.tick(dt) },
+  {
+    active: () => sim?.eva?.active,
+    tick(wall, dt) {
+      // Orbit, Earth and illumination follow the main clock. Proximity
+      // controls still get bounded wall time, even under time warp.
+      sim.update(wall);
+      sim.eva.tick(dt);
+    },
+  },
   {
     active: () => sim?.stationTransposition?.active,
     holdsClock: true,
@@ -693,6 +703,7 @@ const frameOwners = [
 function tick(wall) {
   requestAnimationFrame(tick);
   if (document.hidden) return;
+  sim?.craftLights?.sync();
   // 天体观测台打开月球实验室时，画布尺寸仍由观测台管理。
   if (!frameOwners.some((owner) => owner.ownsStage && owner.active())) resize();
   const dt = Math.min((wall - last) / 1000, 0.1);
@@ -883,6 +894,7 @@ async function boot() {
     sim.stationTransposition = installStationTranspositionPanel(sim, { templates, meta });
     sim.eva = installStationEva(sim);
     sim.freeFlight = installFreeFlight(sim, { templates, meta });
+    sim.craftLights = installSpacecraftLights(sim, { t, onLanguageChange });
     sim.floatingWindows = installFloatingWindows({ t, onLanguageChange });
     sim.skyCultureControls = installSkyCultureControls(sim);
     sim.birthdayCard = installBirthdayCard(sim);

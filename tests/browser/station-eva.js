@@ -1,3 +1,41 @@
+// Run at rest during an EVA, without changing the saved time or wing setup.
+export async function inspectEvaClock(page) {
+  return page.evaluate(async () => {
+    const { sim, state, camera } = window.viewer;
+    const saved = { mode: sim.mode, speed: sim.speed, paused: sim.paused, time: sim.time };
+    const frames = () =>
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    try {
+      Object.assign(sim, { mode: 'custom', paused: true, speed: 30 });
+      await frames();
+      const wall = sim.lastWall,
+        before = sim.time,
+        earth = sim.earth.quaternion.clone(),
+        orbitEye = sim.spaceCamera.position.clone(),
+        localEye = sim.api.model.worldToLocal(camera.position.clone()),
+        wings = JSON.stringify(state.angles);
+      if (before !== saved.time || sim.current?.t !== before)
+        throw Error('EVA did not respect the paused orbital clock');
+      sim.paused = false;
+      await frames();
+      const elapsed = sim.time - before,
+        travelled = orbitEye.distanceTo(sim.spaceCamera.position);
+      if (elapsed <= 0 || Math.abs(elapsed - (sim.lastWall - wall) * 30) > 1)
+        throw Error('EVA did not follow the main orbital playback rate');
+      if (travelled < 0.01 || earth.angleTo(sim.earth.quaternion) < 1e-7)
+        throw Error('EVA background did not advance with the orbital clock');
+      if (localEye.distanceTo(sim.api.model.worldToLocal(camera.position.clone())) > 0.0001)
+        throw Error('Changing time moved the EVA camera relative to the station');
+      if (JSON.stringify(state.angles) !== wings)
+        throw Error('Sun tracking changed the EVA clearance corridor');
+      return { elapsed, travelled };
+    } finally {
+      Object.assign(sim, saved);
+      sim.timeUI();
+    }
+  });
+}
+
 // Test the live station scene, ports and arm end through the public controls.
 export async function inspectEva(page, captures) {
   const by = (id) => page.locator('#' + id),
@@ -63,6 +101,7 @@ export async function inspectEva(page, captures) {
   await by('evaExit').click();
   await by('evaLetGo').click({ timeout: 120000 });
   await mode('free');
+  await inspectEvaClock(page);
   await by('evaCollapse').click();
   check(await by('evaControls').isHidden(), 'Minimize controls');
   await by('stage').focus();

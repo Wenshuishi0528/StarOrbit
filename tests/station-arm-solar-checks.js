@@ -115,6 +115,29 @@ export function verifyCoordinatedWing(world, th, confirmHome) {
   confirmHome(live, th);
   assert.deepEqual(sun(live, 57, 68, 30), [57, 68]);
   assert(!live.ops.snapshot().workWings);
+  // At 100° both short wings admit the rack pickup, but the subsequent
+  // small-arm approach is blocked. Reserve clearance before either arm
+  // leaves home, including if tracking advances while the job is paused.
+  const pairing = world({}, false, true);
+  assert.deepEqual(sun(pairing, 100, 100, 40), [100, 100]);
+  assert(pairing.ops.command(th, 'assemble', wt).ok);
+  assert.equal(pairing.ops.state(th).phase, 'clearing-work-wings');
+  pairing.ops.tick(2);
+  assert(pairing.ops.stop());
+  assert.deepEqual(sun(pairing, 120, 120, 3), [103, 103]);
+  pairing.ops.resume();
+  pairing.finish();
+  assert(pairing.ops.evaEnd(wt).ready && pairing.ops.pairMetrics(th, wt).aligned);
+  assert.equal(pairing.tracker.heldAngle(th), undefined);
+  sun(pairing, 120, 120, 5);
+  pairing.act(th, 'separate');
+  assert(!pairing.ops.evaEnd(wt).combined);
+  assert(pairing.ops.parkAll().ok);
+  pairing.finish();
+  confirmHome(pairing, th);
+  confirmHome(pairing, wt);
+  assert(!pairing.ops.snapshot().workWings);
+  assert.deepEqual(sun(pairing, 120, 120, 45), [120, 120]);
   const deployed = {
     [th]: [0, 93.27, 93.27],
     [wt]: [93.27, -11.16, -11.16],

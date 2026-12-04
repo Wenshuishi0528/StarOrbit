@@ -92,6 +92,7 @@
   "tests/music-player.mjs",
   "tests/rendering.mjs",
   "tests/spacecraft-shadow.mjs",
+  "tests/spacecraft-lights.mjs",
   "tests/star-chart-settings.mjs",
   "tests/star-chart-data.mjs",
   "tests/star-chart.mjs",
