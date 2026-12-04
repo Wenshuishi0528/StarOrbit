@@ -1,5 +1,29 @@
 # Changelog / 更新记录
 
+## v1.99 · 2026-12-04
+
+重绘天和、问天和梦天的六片柔性太阳翼。区分电池面和背面，补出折叠分段、端部收纳箱与镂空桁架。保留原有追日、受光采样及避障范围。[建模依据与实拍](docs/station-wings.md) · [验证](docs/verification.md)
+
+Rebuilt the six flexible solar wings on Tianhe, Wentian and Mengtian with separate cell and backing surfaces, folding sections, end boxes and open lattice masts. Tracking, illumination samples and collision envelopes remain unchanged.
+
+## v1.98 · 2026-12-04
+
+天和独立大臂接人前先移至天顶基座。可在舱内提前移臂，或抓着扶手等换座。安装与锁靴校验基座锁定和臂端位置。主画面、机械臂与出舱视角随距离调整近裁面，改善远景臂杆闪烁。[操作说明](使用说明.md#航天员出舱) · [验证](docs/verification.md)
+
+The standalone Tianhe arm moves to its zenith berth before boarding, with optional prepositioning from inside. Mounting and boot locks check the berth and overhead pose. Distance-aware clipping improves distant arm rendering in the station, arm and EVA views.
+
+## v1.97 · 2026-12-04
+
+机械臂重新调姿时优先保留当前太阳翼角度。出舱新增沿扶手上臂和乘臂送返，攀爬时可暂停、继续或原路退回。保留 RCS 飞行选项。[操作说明](使用说明.md#航天员出舱) · [依据与简化](docs/station-arms.md#上臂顺序) · [验证](docs/verification.md)
+
+New arm manoeuvres prefer the current solar wing angles. Crew can climb aboard via handrails and ride back to the dismount point. Climbing supports pause, resume and backtracking. RCS flight remains optional.
+
+## v1.96 · 2026-12-04
+
+简易导览增加机械臂和航天员两页，支持键盘和触控提示。在详细手册中可定位舱外作业控件，查找转腕、乘臂、扶手和灯光操作。四种语言同步更新。[验证](docs/verification.md)
+
+The guided tour adds robotic arm and EVA lessons with keyboard and touch instructions. The handbook links to the station controls and answers questions about wrist motion, boarding, handrails and lighting in four languages.
+
 ## v1.95 · 2026-12-04
 
 舱外用 F 抓握和松开舱体扶手，U 控制头灯或当前航天器的灯具。可手动开关舱门，地球背景沿用主时钟。握住扶手即可调臂，默认尽量靠近舱口，也可使用手调位置。停稳后装脚板，自动接近后手动锁靴。统一两种臂的载人朝向，脚板可选默认侧装或轴向安装。[操作说明](使用说明.md#航天员出舱) · [验证](docs/verification.md)

@@ -75,6 +75,7 @@ export function verifyZenithDeparture({ world, confirmHome, th, wt, mt }) {
   // One command from the native two-berth stow must include both the walk and the fly-out.
   w.act(th, 'zenith');
   verifyWorkingArm();
+  verifyLivePickup(world(w.save(), false, true), th, confirmHome);
   w.act(th, 'park');
   confirmHome(w, th);
 
@@ -94,6 +95,65 @@ export function verifyZenithDeparture({ world, confirmHome, th, wt, mt }) {
   confirmHome(w, th);
   assert.equal(w.ops.state(th).wingAssist, null);
   verifyWristSupportedWork(world, th, summit, underside);
+  verifySingleWing(world, locked, th);
+}
+
+function verifySingleWing(world, locked, th) {
+  let w = world(locked, false);
+  const { left, right } = w.wings[th];
+  left.rotation.y = (75 * Math.PI) / 180;
+  right.rotation.y = (-15 * Math.PI) / 180;
+  w.station.updateMatrixWorld(true);
+  const task = w.task(th),
+    probe = task.probe;
+  // Simulate a wider right wing at the departure. At neutral, verify the
+  // actual station and full lift with the left wing still at 75 degrees.
+  task.probe = (...args) => (Math.abs(right.rotation.y) > 0.01 ? right : probe(...args));
+  assert(w.ops.command(th, 'zenith').ok);
+  task.probe = probe;
+  assert.equal(w.ops.state(th).wingAssist?.side, 'right');
+  w.ops.tick(0.3);
+  assert(right.rotation.y > (-15 * Math.PI) / 180);
+  assert(w.ops.stop());
+  w = world(w.save(), false);
+  assert.equal(w.ops.state(th).wingAssist.side, 'right');
+  assert(w.ops.resume());
+  w.finish();
+  assert(w.ops.state(th).zenithReady);
+  assert.equal(w.wings[th].right.rotation.y, 0);
+  assert.equal(w.wings[th].left.rotation.y, left.rotation.y);
+  w.act(th, 'park');
+  assert(Math.abs(w.wings[th].right.rotation.y - (-15 * Math.PI) / 180) < 1e-6);
+  assert.equal(w.wings[th].left.rotation.y, left.rotation.y);
+}
+
+function verifyLivePickup(w, th, confirmHome) {
+  const { ops, tracker } = w;
+  assert(ops.state(th).zenithReady);
+  const historical = ops.state(th).wingAssist;
+  assert(historical, 'The original ascent needed a different wing angle');
+  for (const [left, right, mounting] of [
+    [100, -100, 'side'],
+    [-176, 45, 'axial'],
+  ]) {
+    tracker.targets[th] = { roll: 0, left, right };
+    tracker.advance(100);
+    const live = { ...tracker.api.state.angles[th] };
+    assert.equal(live.left, left);
+    assert.equal(live.right, right);
+    const before = w.task(th).angles.slice();
+    // Ask for terminal clearance, as if the footplate or arrival were blocked.
+    const blocked = () => w.task(th).angles.every((v, i) => Math.abs(v - before[i]) < 0.01);
+    assert(ops.prepareEva(th, mounting, blocked).ok);
+    ops.tick(0.1);
+    assert.notDeepEqual(w.task(th).angles, before, 'Start moving without waiting for the wings');
+    w.finish();
+    assert(ops.evaEnd(th).ready);
+    assert.deepEqual(tracker.api.state.angles[th], live);
+    assert.deepEqual(ops.state(th).wingAssist, historical, 'Keep the saved corridor for descent');
+  }
+  w.act(th, 'park');
+  confirmHome(w, th);
 }
 
 function verifyWristSupportedWork(world, th, summit, underside) {

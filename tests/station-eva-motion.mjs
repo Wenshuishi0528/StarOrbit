@@ -361,6 +361,84 @@ assert.equal(passage.step(20).mode, 'inside');
   assert(visited && pilot.state().lockReady);
 }
 
+// Manual rail transfers never borrow thrust, including pause/reversal
+// and a request to return home midway through the climb.
+{
+  const feet = new Matrix4().makeTranslation(0.8, 0.5, 0);
+  let blocked = false;
+  const motion = createEvaMotion({
+    hatchFrame: () => origin,
+    gripHeight: -0.74,
+    footFrame: () => feet,
+    sweep: () => (blocked ? { fraction: 0.5 } : null),
+  });
+  const pose = (x, y, passage) => ({
+    p: new Vector3(x, y, 0),
+    q: new Quaternion(),
+    point: new Vector3(x, 0.4, 0),
+    passage,
+  });
+  const path = [pose(0, -0.74), pose(0, 0.5, 'hatch'), pose(0.8, 0.5, 'foot')];
+  const step = (dt = 15) => {
+    const s = motion.step(dt, { up: 1, roll: 1 });
+    assert(!s.rcs && !s.thrusters && s.jets.every((v) => v === 0));
+    return s;
+  };
+  motion.command('exit');
+  assert.equal(step().mode, 'holding');
+  assert(!motion.command('climb-foot', null).ok);
+  const disconnected = [path[0], { ...path[1], point: new Vector3(2, 0.4, 0) }, path[2]];
+  assert.equal(motion.command('climb-foot', disconnected).reason, 'rail-route-unavailable');
+  blocked = true;
+  assert.equal(motion.command('climb-foot', path).reason, 'route-obstructed');
+  blocked = false;
+  assert(motion.command('climb-foot', path).ok);
+  const mid = step(2);
+  assert(mid.climbProgress > 0 && mid.climbProgress < 1);
+  blocked = true;
+  const paused = step(1);
+  assert(paused.climbPaused && paused.position.equals(mid.position));
+  assert.equal(paused.reason, 'route-obstructed');
+  assert(!motion.command('toggle-rcs').ok);
+  blocked = false;
+  assert(motion.command('resume-climb').ok);
+  assert(step(1).climbProgress > mid.climbProgress);
+  assert(motion.command('brake').ok);
+  assert(step().climbPaused);
+  assert(motion.command('retreat-climb').ok);
+  assert.equal(step().mode, 'holding');
+  assert(motion.command('climb-foot', path).ok);
+  assert.equal(step().mode, 'ready-foot');
+  assert(motion.command('dock-foot').ok);
+  assert.equal(step().mode, 'on-foot');
+  assert(motion.command('climb-home', path).ok);
+  assert(step(1).climbHome);
+  assert(motion.command('retreat-climb').ok);
+  assert.equal(step().mode, 'ready-foot');
+  assert(motion.command('climb-home', path).ok);
+  assert.equal(step(30).mode, 'inside');
+  motion.command('exit');
+  step();
+  motion.command('climb-foot', path);
+  step(5);
+  motion.command('return');
+  assert.equal(step(30).mode, 'inside');
+  motion.command('exit');
+  step();
+  motion.command('release-rail');
+  motion.step(15);
+  assert(motion.command('grab-rail', path[1]).ok);
+  assert.equal(motion.step(4).mode, 'on-rail');
+  assert(motion.command('climb-foot', path.slice(1)).ok);
+  step(1.5);
+  motion.command('return');
+  assert.equal(
+    step().mode,
+    'on-rail',
+    'Returning to the starting rail must not silently launch powered flight'
+  );
+}
+
 // An external bar is a stationary contact in the host frame. It must
 // remain distinct from the halfway hold in the moving hatch corridor.
 {

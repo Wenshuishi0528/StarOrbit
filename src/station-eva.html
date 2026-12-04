@@ -13,6 +13,9 @@
     <button type="button" id="evaLetGo" class="eva-primary" aria-keyshortcuts="Space" data-eva-text="松手离舱 · 空格"></button>
     <button type="button" id="evaEnter" class="eva-primary" data-eva-text="从舱门进入"></button>
     <button type="button" id="evaDoor"></button>
+    <button type="button" id="evaClimbHome" class="eva-primary" data-eva-text="乘臂送返并攀回舱口"></button>
+    <button type="button" id="evaClimbPause"></button>
+    <button type="button" id="evaClimbBack" data-eva-text="原路退回"></button>
     <button type="button" id="evaHome" aria-keyshortcuts="Home" data-eva-text="自动回舱"></button>
   </div>
   <div class="eva-readings"><span data-eva-text="距舱门"></span><output id="evaRange"></output><span data-eva-text="速度"></span><output id="evaVelocity"></output></div>
@@ -43,13 +46,14 @@
     <div class="eva-action-row" id="evaPreparation">
       <button type="button" id="evaPair"></button>
       <button type="button" id="evaPairPause"></button>
+      <button type="button" id="evaStage" data-eva-text="提前移大臂至天顶"></button>
       <button type="button" id="evaWorkbench" data-eva-text="机械臂工作台"></button>
     </div>
     <label class="eva-field" id="evaGroupRow" hidden><span data-eva-text="组合臂控制"></span><select id="evaGroup">
       <option value="both" data-eva-text="双臂协同"></option><option value="large" data-eva-text="只动大臂"></option><option value="small" data-eva-text="只动小臂"></option>
     </select></label>
     <p id="evaFootHint"></p>
-    <div class="eva-action-row" id="evaFootActions"><button type="button" id="evaApproach" class="eva-primary"></button><button type="button" id="evaInstall" data-eva-text="仅安装"></button><button type="button" id="evaLock" class="eva-primary" data-eva-text="锁靴"></button><button type="button" id="evaRemove" data-eva-text="拆下换臂"></button><button type="button" id="evaRelease" data-eva-text="松靴并离开"></button></div>
+    <div class="eva-action-row" id="evaFootActions"><button type="button" id="evaClimb" class="eva-primary" data-eva-text="沿扶手上臂"></button><button type="button" id="evaApproach" class="eva-primary"></button><button type="button" id="evaInstall" data-eva-text="仅安装"></button><button type="button" id="evaLock" class="eva-primary" data-eva-text="锁靴"></button><button type="button" id="evaRemove" data-eva-text="拆下换臂"></button><button type="button" id="evaRelease" data-eva-text="松靴并离开"></button></div>
   </details>
   <details id="evaKeys"><summary data-eva-text="驾驶键与触控"></summary>
     <p id="evaPilotHint"></p><div id="evaPad" class="eva-pad"></div>

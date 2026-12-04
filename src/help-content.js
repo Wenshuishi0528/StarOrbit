@@ -20,6 +20,8 @@ const stops = [
   ['xuntian', '#openXuntianMap', 's4-2'],
   ['sky-chart', '#starChartEnabled', 's6-2'],
   ['flight', '#attitudeNavball', 's3-4'],
+  ['arm', '#openStationArm', 's3-7'],
+  ['eva', '#openStationEva', 's3-9'],
   ['world', '.world-entry', 's5-1'],
   ['pass', '#openFlightLab', 's8-1'],
   ['observatory', '#openPlanetaryObservatory', 's7-1'],

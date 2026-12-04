@@ -70,7 +70,7 @@ export function createArmWingDrive(groups, drive) {
       nearby = [];
     for (const arm of active) if (arm.rig?.mobile) ignored.add(arm.rig.mobile);
     function visit(node) {
-      if (!node.visible || ignored.has(node)) return;
+      if (!node.visible || node.userData.solarDisplay || ignored.has(node)) return;
       if (node.isMesh) {
         if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
         const box = node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld);

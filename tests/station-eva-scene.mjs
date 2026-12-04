@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-import { Group, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Box3, Group, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { meshBoundsTree } from '../src/mesh-bounds-tree.js';
 import { assemblyPresetSlots, describeAssembly, placementMatrices } from '../src/assembly.js';
 import { VIEW_UNITS_PER_METRE } from '../src/missions.js';
+import { depthStepAtDistance } from '../src/space-camera-depth.js';
 import {
   hatchLocations,
   nativeFrameToMetres,
@@ -14,6 +15,7 @@ import {
 import { articulateEvaHatch } from '../src/station-eva-hatch.js';
 import { createEvaActor } from '../src/station-eva-actor.js';
 import { createHandrails } from '../src/station-eva-handrails.js';
+import { hatchGrip } from '../src/station-eva-grip.js';
 import { EVA_JETS, evaPodCenter } from '../src/station-eva-rcs.js';
 import { createArmExercise, readArmRig, stationObstacles } from '../src/station-arm-rig.js';
 import { createStationArmOperations } from '../src/station-arm-operations.js';
@@ -148,6 +150,7 @@ operations.state('TH');
   const cabinHatch = hatchLocations(have, kinds).find((h) => h.id === 'TH_WENTIAN');
   const workspace = {
     evaEnd: (id) => operations.evaEnd(id),
+    guardEva: (fn) => operations.guardEva(fn),
     prepareEva: (...args) => operations.prepareEva(...args),
     driveEva: (...args) => operations.driveEva(...args),
     pairEva: (large, small, separate) =>
@@ -174,6 +177,11 @@ operations.state('TH');
         resize() {},
       },
       capabilities: { assembly: true },
+      tracker: {
+        occluders: Object.fromEntries(
+          Object.entries(have).map(([id, group]) => [id, { box: new Box3().setFromObject(group) }])
+        ),
+      },
       stationArms: { loadEva: async () => workspace },
       view: 'follow',
       setView() {},
@@ -221,7 +229,23 @@ operations.state('TH');
   session.view('helmet');
   assert(live.getObjectByName('EvaHelmetLight').visible);
   assert(!live.getObjectByName('EVA_SUIT').visible);
+  assert.equal(camera.near, 0.025, 'Keep nearby handholds visible in the helmet camera');
   session.view('follow');
+  // The metal tube must not flash through the outer insulation when
+  // orbiting the actual station at the maximum EVA zoom distance.
+  const closeEye = camera.position.clone();
+  for (const metres of [50, 100, 250]) {
+    camera.position.copy(mainControls.target);
+    camera.position.z += metres * VIEW_UNITS_PER_METRE;
+    session.tick(0.01);
+    const boom = rigs.get('TH').root.getObjectByName('ARM_TH_boom_A_2');
+    const range = camera.position.distanceTo(
+      new Box3().setFromObject(boom).getCenter(new Vector3())
+    );
+    assert(range < camera.far && range > camera.near);
+    assert(depthStepAtDistance(range, camera.near, camera.far) / VIEW_UNITS_PER_METRE < 0.0005);
+  }
+  camera.position.copy(closeEye);
   session.command('release-rail');
   session.tick(12);
   // A piloted station can move in the orbit scene while the suit and
@@ -365,6 +389,73 @@ operations.state('TH');
   session.close();
   finishWork('TH', 'park');
   finishWork('TH_WENTIAN', 'park');
+  // A complete non-propulsive sortie. Keep the boots locked throughout the
+  // reverse joint sweep and stop at the same pickup pose before dismounting.
+  assert(await session.open());
+  assert(session.selectSupport('TH').ok);
+  assert(session.command('exit').ok);
+  const withoutJets = (condition) =>
+    until((s) => {
+      assert(!s.rcs && !s.thrusters && !s.backpack, 'rail transfer must not deploy the pack');
+      return condition(s);
+    });
+  withoutJets((s) => s.mode === 'holding');
+  assert.equal(operations.evaEnd('TH').zenithLocked, false);
+  assert(session.command('pickup-current').ok);
+  for (const verb of ['climb-foot', 'approach-foot', 'install-foot']) {
+    assert.equal(session.command(verb).reason, 'zenith-required');
+    assert(!session.read().installing && !session.read().canLock && !operations.busy);
+    assert.equal(session.read().mode, 'holding');
+  }
+  assert(session.command('pickup-hatch').ok);
+  assert(session.command('climb-foot').ok);
+  assert(session.read().changingBase);
+  withoutJets((s) => {
+    if (!s.zenithLocked || s.armMoving) {
+      assert(!live.getObjectByName('EVA_FOOT_RESTRAINT'));
+      assert.equal(s.mode, 'holding');
+    }
+    return s.mode === 'climbing';
+  });
+  const picked = operations.evaEnd('TH');
+  assert(picked.zenithLocked && operations.state('TH').base === 'TH:TH_BARREL');
+  for (const node of [picked.elbow, picked.tip]) {
+    const relative = nativeFrameToMetres(live, hatch.module, hatch.pose)
+      .invert()
+      .multiply(nativeFrameToMetres(live, node));
+    assert(relative.elements[13] > 0, 'arm must reach from above the core');
+  }
+  assert(session.command('brake').ok);
+  const stopped = session.read().climbProgress;
+  session.tick(1);
+  assert.equal(session.read().climbProgress, stopped);
+  assert(session.command('resume-climb').ok);
+  withoutJets((s) => s.mode === 'ready-foot');
+  assert(session.command('dock-foot').ok);
+  const boardingPose = session.read().quaternion;
+  session.input({ armRoll: 1 });
+  session.tick(0.08);
+  session.input({});
+  assert.notDeepEqual(session.read().quaternion, boardingPose);
+  assert(session.command('toggle-door').ok);
+  session.tick(1);
+  assert(session.command('climb-home').ok);
+  assert(session.read().retracing && session.read().mode === 'on-foot');
+  assert(!session.command('leave-foot').ok);
+  assert(session.command('brake').ok);
+  assert(!session.read().retracing && session.read().canRide);
+  assert(session.command('return').ok);
+  const arrived = withoutJets((s) => s.mode === 'climbing');
+  assert(arrived.climbHome && !arrived.shut);
+  assert(
+    new Quaternion()
+      .fromArray(boardingPose)
+      .angleTo(new Quaternion().fromArray(arrived.quaternion)) < 1e-5
+  );
+  withoutJets((s) => s.mode === 'inside');
+  session.tick(1);
+  session.close();
+  finishWork('TH', 'park');
   finishWork('TH', 'deploy');
 }
 assert(!operations.busy && !operations.reason);
@@ -628,6 +719,49 @@ function verifyAxial(id) {
 worn.placeRestraint(null);
 verifyAxial('TH');
 finishWork('TH', 'park');
+// Exercise taught targets through the real motor queue and recheck the
+// folded-pod route with the actual adapter installed, not a virtual tip.
+function verifyPickup(id, hatchId, mounting) {
+  const end = operations.evaEnd(id);
+  const site = hatchLocations(have, kinds).find((s) => s.id === hatchId);
+  const door = articulateEvaHatch(site);
+  door.set(1);
+  const env = createEvaObstacles(live, have, site);
+  const rails = createHandrails(worn, live, have, site);
+  const hatchFrame = () => nativeFrameToMetres(live, site.module, site.pose);
+  const feet = () =>
+    nativeFrameToMetres(live, end.tip).multiply(worn.offsetFor(end.kind, mounting));
+  const pilot = createEvaMotion({
+    hatchFrame,
+    footFrame: feet,
+    gripHeight: hatchGrip(worn, site.type, hatchFrame()).height,
+    sweep: env.sweep,
+  });
+  const blocked = (arriving) =>
+    worn.boardingObstruction(end, mounting, env, true) ||
+    (arriving && !rails.planClimb(pilot.hatchGrip(), null, feet(), pilot.climbClear, env.sweep));
+  const distance = () =>
+    new Vector3()
+      .setFromMatrixPosition(feet())
+      .distanceTo(new Vector3().applyMatrix4(hatchFrame()));
+  const result = operations.prepareEva(end.id, mounting, blocked, {
+    hatchId,
+    climb: true,
+    distance,
+  });
+  assert(result.ok, result.reason);
+  for (let i = 0; i < 2400 && operations.busy; i++) operations.tick(0.3);
+  assert(!operations.busy && !operations.reason && distance() < 2.5);
+  worn.placeRestraint(nativeFrameToMetres(live, end.tip), 1, end.kind, mounting);
+  env.updateEquipment(worn.restraint);
+  assert(!blocked(true), id + ' at ' + hatchId + ' ' + mounting);
+  worn.placeRestraint(null);
+  rails.dispose();
+  door.dispose();
+}
+finishWork('TH', 'zenith');
+verifyPickup('TH', 'TH', 'side');
+finishWork('TH', 'park');
 finishWork('TH', 'grapple', 'TH:TH_RESOURCE');
 finishWork('TH', 'step');
 finishWork('TH', 'deploy');
@@ -646,6 +780,7 @@ finishWork('TH', 'park');
 assert(operations.evaEnd(wt).needsDeploy);
 finishWork(wt, 'deploy');
 verifySmallRide(wt, 'wrist', false);
+verifyPickup(wt, wt, 'axial');
 finishWork(wt, 'park');
 finishWork(wt, 'grapple', wt + ':WT_AFT');
 finishWork(wt, 'step');
@@ -654,6 +789,7 @@ verifySmallRide(wt, 'shoulder', false);
 finishWork(wt, 'park');
 finishWork('TH', 'assemble', wt);
 verifySmallRide('TH', 'shoulder', true);
+verifyPickup('TH', 'TH', 'side');
 worn.dispose();
 const tip = new Matrix4().makeRotationX(0.5).setPosition(3, 4, 5);
 const attached = crew.placeRestraint(tip, 1);
@@ -728,7 +864,7 @@ for (const type of ['TH', 'WT']) {
   const env = createEvaObstacles(model, groups, site);
   const door = articulateEvaHatch(site);
   door.set(1);
-  const rails = createHandrails(crew, model, groups);
+  const rails = createHandrails(crew, model, groups, site);
   const m = createEvaMotion({
     hatchFrame: () => nativeFrameToMetres(model, site.module, site.pose),
     sweep: env.sweep,
@@ -769,7 +905,57 @@ for (const type of ['TH', 'WT']) {
   assert(glove.quaternion.equals(rest));
   assert(m.command('return').ok);
   assert.equal(m.step(45).mode, 'inside');
+
+  const v = (...xyz) => new Vector3(...xyz);
+  const feet =
+    type === 'TH'
+      ? new Matrix4()
+          .makeBasis(v(0, 1, 0), v(1, 0, 0), v(0, 0, -1))
+          .setPosition(-2.002, 0.212, 2.128)
+          .premultiply(new Matrix4().makeRotationZ((-32 * Math.PI) / 180))
+      : new Matrix4()
+          .makeBasis(v(-1, 0, 0), v(0, -1, 0), v(0, 0, 1))
+          .setPosition(-0.212, -10.887, -2.039);
+  const hatch = nativeFrameToMetres(model, site.module, site.pose);
+  const handles = hatchGrip(crew, type, hatch);
+  const climber = createEvaMotion({
+    hatchFrame: () => hatch,
+    gripHeight: handles.height,
+    footFrame: () => feet,
+    sweep: env.sweep,
+  });
+  const plan = (end) =>
+    rails.planClimb(climber.hatchGrip(), null, end, climber.climbClear, env.sweep);
+  const route = plan(feet);
+  assert(route && route.length >= 4, type + ' needs an exterior handhold before the plate');
+  assert.equal(plan(feet.clone().setPosition(5, 6, 19)), null);
+  assert(climber.command('exit').ok);
+  assert.equal(climber.step(15).mode, 'holding');
+  assert(climber.command('climb-foot', route).ok);
+  let s;
+  for (let i = 0; i < 1000; i++) {
+    s = climber.step(0.05);
+    assert(!s.rcs && !s.thrusters && !s.reason);
+    rails.restore();
+    crew.update(s, 0.05);
+    rails.pose(s, null);
+    const line = crew.metres.getObjectByName('EVA_CLIMB_TETHER');
+    assert(line.visible && line.scale.y <= 1.66);
+    if (s.mode === 'ready-foot') break;
+  }
+  assert(s.lockReady && s.mode === 'ready-foot');
+  const target = route.at(-1);
+  const hand = crew.suit.getObjectByName('EVA_HAND_' + target.hand);
+  const pad = v(target.hand === 'L' ? -0.04 : 0.04, -0.118, 0.023);
+  crew.metres.worldToLocal(hand.localToWorld(pad));
+  assert(pad.distanceTo(target.point) < 1e-6, type + ' palm must stay on the real bar');
+  assert(climber.command('dock-foot').ok);
+  assert(climber.command('climb-home', route).ok);
+  assert.equal(climber.step(45).mode, 'inside');
+  rails.restore();
+  handles.dispose();
   rails.dispose();
+  assert(!crew.metres.getObjectByName('EVA_CLIMB_TETHER'));
   assert(!crew.metres.getObjectByName('EVA_RAIL_TARGET'));
   door.dispose();
 }

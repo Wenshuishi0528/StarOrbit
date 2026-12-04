@@ -57,7 +57,8 @@
     },
     "flight": {
       "title": "试试驾驶飞船",
-      "text": "转动航天器　打开「航天器姿态 → 显示导航球」，点击球面开始操纵。\n驾驶飞船离站　打开「自由飞行」，选择神舟或天舟，离开空间站后还可以飞回来。\n练习交会对接　进入「任务实验室 → 交会对接」，分阶段练习靠近、对准和对接。"
+      "text": "转动航天器　打开「航天器姿态 → 显示导航球」，点击球面开始操纵。\n驾驶飞船离站　打开「自由飞行」，选择神舟或天舟，离开空间站后还可以飞回来。\n练习交会对接　进入「任务实验室 → 交会对接」，分阶段练习靠近、对准和对接。",
+      "extra": "主画面按 U 开关当前航天器的灯。没有灯具时按键无效。"
     },
     "world": {
       "title": "从家乡地面走到星际",
@@ -81,6 +82,16 @@
     "share": {
       "title": "留下一张照片，或带走整个场景",
       "text": "打开「摄影与场景」。「保存截图」留下一张照片，「收藏环境与视角」记住喜欢的取景，「导出场景」可以把此刻的空间站组合和画面分享给别人。想送人一片星空，试试「生日星空卡」。"
+    },
+    "arm": {
+      "title": "机械臂 · 移动和转向",
+      "text": "在中国空间站打开「机械臂作业」。选大臂或小臂，点「手动驾驶」→「展开并驾驶」。已展开时点「进入腕端驾驶」。\n试着按住 H 向前移动，再按 Q 转动手腕。松键即停，按住 Shift 可精调。\n想让航天员乘臂？点「出舱搭载当前臂」，下一页介绍锁靴。",
+      "touchText": "在中国空间站打开「机械臂作业」。选大臂或小臂，点「手动驾驶」→「展开并驾驶」。已展开时点「进入腕端驾驶」。\n在腕部镜头里按住方向按钮移动。切到「转动」调整朝向，松开即停。\n想让航天员乘臂？点「出舱搭载当前臂」，下一页介绍锁靴。"
+    },
+    "eva": {
+      "title": "航天员 · 出舱和乘臂",
+      "text": "在中国空间站打开「航天员出舱」，点「打开气闸并出舱」。默认抓住天和节点舱舱口扶手。\n自由飞行　空格松手。T 切换 SAS 稳姿，R 切换 RCS 推进。靠近青色扶手按 F 抓住，U 开头灯，Home 回舱。\n乘臂　握住扶手点「沿扶手上臂」，到脚板后「锁靴」。结束时点「乘臂送返并攀回舱口」。这条路线不用 RCS。",
+      "touchText": "在中国空间站打开「航天员出舱」，点「打开气闸并出舱」。默认抓住天和节点舱舱口扶手。\n自由飞行　点「松手离舱」，用「驾驶键与触控」移动。靠近青色扶手可抓住，点「自动回舱」返回。\n乘臂　握住扶手点「沿扶手上臂」，到脚板后「锁靴」。结束时点「乘臂送返并攀回舱口」。这条路线不用 RCS。"
     }
   },
   "en": {
@@ -141,7 +152,8 @@
     },
     "flight": {
       "title": "Try piloting a spacecraft",
-      "text": "Rotate the spacecraft: enable Show navball under Spacecraft attitude and click the ball to take control.\nDepart the station: choose Shenzhou or Tianzhou in Free flight. You can fly back and dock again.\nPractice docking: open Mission lab → Rendezvous & docking to practice approach, alignment and contact in stages."
+      "text": "Rotate the spacecraft: enable Show navball under Spacecraft attitude and click the ball to take control.\nDepart the station: choose Shenzhou or Tianzhou in Free flight. You can fly back and dock again.\nPractice docking: open Mission lab → Rendezvous & docking to practice approach, alignment and contact in stages.",
+      "extra": "In the main view U toggles the current craft’s lights. It has no effect on craft without lights."
     },
     "world": {
       "title": "Travel from home to the stars",
@@ -165,6 +177,16 @@
     "share": {
       "title": "Save a picture or the whole scene",
       "text": "Open Photography & scenes. Use Save screenshot for a picture, Save environment & view for a favorite view, or Export scene to share this assembly and moment. For a gift, try Birthday sky card."
+    },
+    "arm": {
+      "title": "Robotic arm · Move and turn",
+      "text": "On China Space Station, open Robotic arm operations. Choose an arm, then Manual drive → Deploy and drive. If already deployed, use Drive from wrist.\nHold H to move forward, then Q to roll the wrist. Release to stop. Hold Shift for fine control.\nWant to ride? Choose Ride this arm. The next page covers locking your boots.",
+      "touchText": "On China Space Station, open Robotic arm operations. Choose an arm, then Manual drive → Deploy and drive. If already deployed, use Drive from wrist.\nHold a direction button in the wrist view to move. Switch to rotation to turn. Release to stop.\nWant to ride? Choose Ride this arm. The next page covers locking your boots."
+    },
+    "eva": {
+      "title": "Astronaut · Spacewalk and ride",
+      "text": "On China Space Station, open Astronaut spacewalk and select Exit the airlock. You start holding the hatch rail at Tianhe’s node.\nFly　Space lets go. T toggles SAS attitude hold, R toggles RCS thrust. F grabs a nearby cyan rail, U toggles helmet lights and Home takes you back.\nRide　Hold on and choose Climb aboard via rails, then Lock boots. Finish with Ride back and climb to hatch. No RCS is used.",
+      "touchText": "On China Space Station, open Astronaut spacewalk and select Exit the airlock. You start holding the hatch rail at Tianhe’s node.\nFly　Let go, then use Keys and touch controls. Grab a nearby cyan rail or choose Auto-return to cabin.\nRide　Hold on and choose Climb aboard via rails, then Lock boots. Finish with Ride back and climb to hatch. No RCS is used."
     }
   },
   "fr": {
@@ -225,7 +247,8 @@
     },
     "flight": {
       "title": "Essayer le pilotage",
-      "text": "Tourner le véhicule : dans Attitude du vaisseau, activez Afficher la boule de navigation et cliquez sur la sphère.\nQuitter la station : dans Vol libre, choisissez Shenzhou ou Tianzhou, puis revenez vous amarrer.\nS’entraîner : ouvrez Laboratoire de mission → Rendez-vous et amarrage pour travailler l’approche, l’alignement et le contact."
+      "text": "Tourner le véhicule : dans Attitude du vaisseau, activez Afficher la boule de navigation et cliquez sur la sphère.\nQuitter la station : dans Vol libre, choisissez Shenzhou ou Tianzhou, puis revenez vous amarrer.\nS’entraîner : ouvrez Laboratoire de mission → Rendez-vous et amarrage pour travailler l’approche, l’alignement et le contact.",
+      "extra": "Dans la vue principale, U commande les lampes du véhicule actif. Sans lampes, la touche reste sans effet."
     },
     "world": {
       "title": "Voyager de chez soi jusqu’aux étoiles",
@@ -249,6 +272,16 @@
     "share": {
       "title": "Enregistrer une photo ou toute la scène",
       "text": "Ouvrez Photo et scènes. Enregistrer une image conserve une image, Enregistrer ambiance et vue mémorise votre cadrage et Exporter la scène partage la configuration de la station à cet instant. Pour offrir un ciel en cadeau, essayez Carte céleste d’anniversaire."
+    },
+    "arm": {
+      "title": "Bras robotique · Déplacer et orienter",
+      "text": "Sur la station chinoise, ouvrez Opérations du bras robotique. Choisissez un bras, puis Pilotage manuel → Déployer et piloter. Si le bras est déployé, choisissez Piloter depuis le poignet.\nMaintenez H pour avancer, puis Q pour faire pivoter le poignet. Relâchez pour arrêter. Maj permet un réglage fin.\nPour monter, choisissez Sortir sur ce bras. La page suivante explique le verrouillage des bottes.",
+      "touchText": "Sur la station chinoise, ouvrez Opérations du bras robotique. Choisissez un bras, puis Pilotage manuel → Déployer et piloter. Si le bras est déployé, choisissez Piloter depuis le poignet.\nDans la vue du poignet, maintenez un bouton de direction pour déplacer le bras. Passez en rotation pour l’orienter. Relâchez pour arrêter.\nPour monter, choisissez Sortir sur ce bras. La page suivante explique le verrouillage des bottes."
+    },
+    "eva": {
+      "title": "Astronaute · Sortie et embarquement",
+      "text": "Sur la station chinoise, ouvrez Sortie extravéhiculaire puis Sortir du sas. Vous tenez la main courante du sas du nœud de Tianhe.\nVol　Espace pour lâcher. T active ou coupe le maintien d’attitude SAS, R la propulsion RCS. F saisit une barre cyan à proximité, U commande la lampe du casque et Home vous ramène au sas.\nBras　Gardez votre prise et choisissez Monter par les barres, puis Verrouiller les bottes. Terminez par Retour par le bras et les barres, sans RCS.",
+      "touchText": "Sur la station chinoise, ouvrez Sortie extravéhiculaire puis Sortir du sas. Vous tenez la main courante du sas du nœud de Tianhe.\nVol　Lâchez la barre, puis utilisez Clavier et commandes tactiles. Saisissez une barre cyan à proximité ou choisissez Rentrée automatique.\nBras　Gardez votre prise et choisissez Monter par les barres, puis Verrouiller les bottes. Terminez par Retour par le bras et les barres, sans RCS."
     }
   },
   "ru": {
@@ -309,7 +342,8 @@
     },
     "flight": {
       "title": "Попробуйте управлять кораблём",
-      "text": "Изменить ориентацию: включите Показать навигационный шар в Ориентация аппарата и щёлкните по шару.\nОтойти от станции: в Свободный полёт выберите Шэньчжоу или Тяньчжоу. Затем можно вернуться и пристыковаться.\nПотренироваться: откройте Лаборатория полёта → Сближение и стыковка и отработайте сближение, выравнивание и стыковку."
+      "text": "Изменить ориентацию: включите Показать навигационный шар в Ориентация аппарата и щёлкните по шару.\nОтойти от станции: в Свободный полёт выберите Шэньчжоу или Тяньчжоу. Затем можно вернуться и пристыковаться.\nПотренироваться: откройте Лаборатория полёта → Сближение и стыковка и отработайте сближение, выравнивание и стыковку.",
+      "extra": "На главном экране U переключает свет текущего аппарата. Если фонарей нет, клавиша не действует."
     },
     "world": {
       "title": "От родного города к звёздам",
@@ -333,6 +367,16 @@
     "share": {
       "title": "Сохраните снимок или всю сцену",
       "text": "Откройте Фотосъёмка и сцены. Кнопка Сохранить снимок сохранит изображение, Сохранить среду и вид — ракурс и окружение, а Экспорт сцены позволит поделиться сборкой и выбранным моментом. Для подарка попробуйте Звёздная открытка ко дню рождения."
+    },
+    "arm": {
+      "title": "Манипулятор · Движение и поворот",
+      "text": "На китайской станции откройте «Работа с манипулятором». Выберите манипулятор, затем «Ручное управление» → «Развернуть и управлять». Если он развёрнут, нажмите «Управлять с запястья».\nУдерживайте H для движения вперёд, затем Q для вращения запястья. Отпустите для остановки. Shift включает точное управление.\nДля посадки выберите «Выйти на этот манипулятор». Фиксация ботинок описана на следующей странице.",
+      "touchText": "На китайской станции откройте «Работа с манипулятором». Выберите манипулятор, затем «Ручное управление» → «Развернуть и управлять». Если он развёрнут, нажмите «Управлять с запястья».\nВ виде с запястья удерживайте кнопку направления. Перейдите к вращению, чтобы изменить ориентацию. Отпустите для остановки.\nДля посадки выберите «Выйти на этот манипулятор». Фиксация ботинок описана на следующей странице."
+    },
+    "eva": {
+      "title": "Космонавт · Выход и посадка",
+      "text": "На китайской станции откройте «Выход космонавта» и нажмите «Выйти из шлюза». Вы держитесь за поручень люка узлового отсека Тяньхэ.\nПолёт　Пробел отпускает поручень. T переключает стабилизацию SAS, R — тягу RCS. F захватывает ближний голубой поручень, U включает свет шлема, Home возвращает в шлюз.\nПосадка　Выберите «Подняться по поручням», затем «Зафиксировать ботинки». Для возврата без RCS нажмите «Назад на манипуляторе и по поручням».",
+      "touchText": "На китайской станции откройте «Выход космонавта» и нажмите «Выйти из шлюза». Вы держитесь за поручень люка узлового отсека Тяньхэ.\nПолёт　Отпустите поручень и откройте «Клавиши и сенсорный пульт». Возьмитесь за ближний голубой поручень или нажмите «Автовозврат в шлюз».\nПосадка　Выберите «Подняться по поручням», затем «Зафиксировать ботинки». Для возврата без RCS нажмите «Назад на манипуляторе и по поручням»."
     }
   }
 }

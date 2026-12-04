@@ -89,7 +89,19 @@ try {
   {
     const content = await import(url + '?content');
     const tours = content.helpTourPages('en');
-    assert.equal(tours.length, 13);
+    assert.equal(tours.length, 15);
+    for (const lang of ['zh', 'en', 'fr', 'ru']) {
+      const pages = content.helpTourPages(lang);
+      assert.equal(pages[5].id, 'xuntian');
+      for (const [i, id, section, target] of [
+        [8, 'arm', 's3-7', '#openStationArm'],
+        [9, 'eva', 's3-9', '#openStationEva'],
+      ]) {
+        const page = pages[i];
+        assert.deepEqual([page.id, page.section, page.target], [id, section, target]);
+        assert(page.title && page.text && page.touchText);
+      }
+    }
     assert(tours.every((page) => page.title && page.text));
     assert.equal(content.helpTourPages('de')[0].title, content.helpTourPages('zh')[0].title);
     assert.equal(content.loadedHelpContent('en'), null);
@@ -98,7 +110,7 @@ try {
     assert.equal(first, second, 'concurrent callers share one load');
     const en = await first;
     assert(en.manualChapters.length > 5);
-    assert.equal(en.tourPages.length, 13);
+    assert.equal(en.tourPages.length, 15);
     assert.equal(content.loadedHelpContent('en'), en);
     assert.equal(await content.loadHelpContent('en'), en);
     assert.equal(content.loadedHelpContent('fr'), null, 'other languages stay unloaded');
@@ -317,6 +329,14 @@ console.log('Help manuals load per language on demand; welcome, tour, search and
 
 // A general reticle question should open appearance controls in each language.
 const { findHelpAnswers } = await import('../src/help-questions.js');
+for (const [query, expected] of [
+  ['机械臂怎么转向', 'arm'],
+  ['航天员怎么搭载机械臂', 'ride'],
+  ['如何抓住扶手', 'eva'],
+  ['怎么开灯', 'lamps'],
+]) {
+  assert.equal(findHelpAnswers(query)[0]?.id, expected);
+}
 for (const [lang, query, id] of [
   ['zh', '巡天的小圆圈怎么调', 'aim'],
   ['en', 'How do I change crosshair size?', 'aim'],

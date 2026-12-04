@@ -140,7 +140,7 @@ export function stationObstacles(groups, wingRigs) {
       if (/^ARM_(TH|WT)$/.test(node.name) && !node.getObjectByName(node.name + '_MOBILE')) return;
       if (node.userData.stationWorksite || /^ARM_(TH|WT)_HOME_(BASE|PARK)$/.test(node.name))
         site = node;
-      if (node.isMesh) {
+      if (node.isMesh && !node.userData.solarDisplay) {
         meshBoundsTree(node.geometry);
         colliders.add(node);
         if (site) obstacleSites.set(node, site);
@@ -150,7 +150,7 @@ export function stationObstacles(groups, wingRigs) {
     visit(module, null);
     for (const wing of [wingRigs[id]?.left, wingRigs[id]?.right])
       wing?.traverse((mesh) => {
-        if (mesh.isMesh) colliders.add(mesh);
+        if (mesh.isMesh && !mesh.userData.solarDisplay) colliders.add(mesh);
       });
   }
   return [...colliders];
@@ -210,7 +210,7 @@ export function collisionEnvelope(object, stopAt) {
     localBounds = new Box3();
   const contacts = new WeakMap();
   function visit(part) {
-    if (part !== object && stopAt?.has(part)) return;
+    if (part.userData.solarDisplay || (part !== object && stopAt?.has(part))) return;
     if (part.isMesh && !part.morphTargetInfluences) {
       if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
       meshBoundsTree(part.geometry);

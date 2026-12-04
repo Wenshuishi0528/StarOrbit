@@ -19,13 +19,15 @@ async (page, output = 'output/playwright/help-current') => {
     'xuntian',
     'sky-chart',
     'flight',
+    'arm',
+    'eva',
     'world',
     'pass',
     'observatory',
     'resources',
     'share',
   ];
-  const sectionCounts = [3, 4, 6, 7, 5, 5, 6, 6, 4, 5, 6];
+  const sectionCounts = [3, 4, 9, 7, 5, 5, 6, 6, 4, 5, 6];
   const sectionIds = sectionCounts.flatMap((count, chapter) =>
     Array.from({ length: count }, (_, index) => 's' + (chapter + 1) + '-' + (index + 1))
   );
@@ -129,7 +131,7 @@ async (page, output = 'output/playwright/help-current') => {
       const card = await readPage();
       const seq = i + 1;
       check(
-        new RegExp(seq + '\\s*/\\s*13').test(card.progress) &&
+        new RegExp(seq + '\\s*/\\s*15').test(card.progress) &&
           new RegExp('^' + seq + '(?:[.、．: ]|$)').test(card.title.trim()),
         language + ' tour number ' + seq,
         card
@@ -172,8 +174,8 @@ async (page, output = 'output/playwright/help-current') => {
     if (language === 'Zh') {
       await button('tourPrevious').click();
       check(
-        /12\s*\/\s*13/.test((await readPage()).progress),
-        'previous button revisits guide page 12'
+        /14\s*\/\s*15/.test((await readPage()).progress),
+        'previous button revisits guide page 14'
       );
       await button('tourNext').click();
     }
@@ -194,7 +196,7 @@ async (page, output = 'output/playwright/help-current') => {
       .evaluateAll((list) => list.map((el) => el.dataset.sectionId));
     check(
       JSON.stringify(idsInIndex) === JSON.stringify(sectionIds),
-      language + ' manual 57 sections, in order',
+      language + ' manual 60 sections, in order',
       idsInIndex
     );
     if (!(await chapters.first().evaluate((el) => el.open)))

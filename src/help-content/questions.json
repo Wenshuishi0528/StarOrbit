@@ -286,5 +286,149 @@
       "Откройте настройки прицельной метки в видоискателе или наземном телескопе, а в межзвёздном полёте — настройки метки центра обзора. Выберите размер, форму, цвет и обводку. Стиль можно применить ко всем прицелам.",
       "прицел|перекрестие|размер+метк|центральн+метк"
     ]
+  },
+  {
+    "id": "arm",
+    "section": "s3-7",
+    "zh": [
+      "机械臂怎么转向？",
+      "在中国空间站打开「机械臂作业」。选大臂或小臂，点「手动驾驶」→「展开并驾驶」。已展开时点「进入腕端驾驶」。 试着按住 H 向前移动，再按 Q 转动手腕。松键即停，按住 Shift 可精调。",
+      "机械臂|转腕|腕端|抓点"
+    ],
+    "en": [
+      "How do I turn the arm?",
+      "On China Space Station, open Robotic arm operations. Choose an arm, then Manual drive → Deploy and drive. If already deployed, use Drive from wrist. Hold H to move forward, then Q to roll the wrist. Release to stop. Hold Shift for fine control.",
+      "robotic arm|wrist|grapple"
+    ],
+    "fr": [
+      "Comment orienter le bras ?",
+      "Sur la station chinoise, ouvrez Opérations du bras robotique. Choisissez un bras, puis Pilotage manuel → Déployer et piloter. Si le bras est déployé, choisissez Piloter depuis le poignet. Maintenez H pour avancer, puis Q pour faire pivoter le poignet. Relâchez pour arrêter. Maj permet un réglage fin.",
+      "bras robotique|poignet"
+    ],
+    "ru": [
+      "Как повернуть манипулятор?",
+      "На китайской станции откройте «Работа с манипулятором». Выберите манипулятор, затем «Ручное управление» → «Развернуть и управлять». Если он развёрнут, нажмите «Управлять с запястья». Удерживайте H для движения вперёд, затем Q для вращения запястья. Отпустите для остановки. Shift включает точное управление.",
+      "манипулятор|запястье"
+    ]
+  },
+  {
+    "id": "ride",
+    "section": "s3-9",
+    "zh": [
+      "航天员怎么乘臂？",
+      "握住扶手点「沿扶手上臂」，到脚板后「锁靴」。结束时点「乘臂送返并攀回舱口」。这条路线不用 RCS。 如需 RCS 飞行，选「移臂、安装并接近 · RCS」。",
+      "乘臂|上臂|锁靴|脚板|脚限位器|航天员+机械臂|机械臂+搭载"
+    ],
+    "en": [
+      "How do I ride an arm?",
+      "Hold on and choose Climb aboard via rails, then Lock boots. Finish with Ride back and climb to hatch. No RCS is used. For flight, select the RCS approach.",
+      "ride+arm|lock boots|footplate|foot restraint|board+arm"
+    ],
+    "fr": [
+      "Comment monter sur le bras ?",
+      "Gardez votre prise et choisissez Monter par les barres, puis Verrouiller les bottes. Terminez par Retour par le bras et les barres, sans RCS. Pour voler, choisissez l’approche RCS.",
+      "monter+bras|bottes|cale-pieds"
+    ],
+    "ru": [
+      "Как встать на манипулятор?",
+      "Выберите «Подняться по поручням», затем «Зафиксировать ботинки». Для возврата без RCS нажмите «Назад на манипуляторе и по поручням». Для полёта выберите подлёт с RCS.",
+      "встать+манипулятор|ботинки|посадка+манипулятор"
+    ]
+  },
+  {
+    "id": "eva",
+    "section": "s3-9",
+    "zh": [
+      "出舱后怎么松手、抓扶手和回舱？",
+      "空格松手。T 切换 SAS 稳姿，R 切换 RCS 推进。靠近青色扶手按 F 抓住，U 开头灯，Home 回舱。舱外可以关舱门，自动回舱时门会打开。",
+      "航天员|出舱|扶手|回舱|舱门|松手"
+    ],
+    "en": [
+      "How do I let go, grab a rail and return?",
+      "Space lets go. T toggles SAS attitude hold, R toggles RCS thrust. F grabs a nearby cyan rail, U toggles helmet lights and Home takes you back. You can close the hatch outside. Auto-return opens it.",
+      "astronaut|spacewalk|handrail|hatch|let go"
+    ],
+    "fr": [
+      "Comment lâcher, saisir une barre et rentrer ?",
+      "Espace pour lâcher. T active ou coupe le maintien d’attitude SAS, R la propulsion RCS. F saisit une barre cyan à proximité, U commande la lampe du casque et Home vous ramène au sas. Vous pouvez fermer l’écoutille dehors. Le retour automatique la rouvre.",
+      "astronaute|sortie extravéhiculaire|main courante|écoutille"
+    ],
+    "ru": [
+      "Как отпустить поручень, ухватиться и вернуться?",
+      "Пробел отпускает поручень. T переключает стабилизацию SAS, R — тягу RCS. F захватывает ближний голубой поручень, U включает свет шлема, Home возвращает в шлюз. Снаружи люк можно закрыть. При автоматическом возвращении он откроется.",
+      "космонавт|поручень|люк"
+    ]
+  },
+  {
+    "id": "lamps",
+    "section": "s3-4",
+    "zh": [
+      "为什么按 U 没亮？",
+      "主画面按 U 开关当前航天器的灯。没有灯具时按键无效。 舱外 U 控制头灯。空间站灯光用操作卡里的单独按钮开关。",
+      "开灯|灯光|头灯|按u|照明"
+    ],
+    "en": [
+      "Why does U have no effect?",
+      "In the main view U toggles the current craft’s lights. It has no effect on craft without lights. During EVA, U toggles helmet lamps. Use the separate control on the EVA panel for station lights.",
+      "lights|helmet lamp|headlight"
+    ],
+    "fr": [
+      "Pourquoi U reste sans effet ?",
+      "Dans la vue principale, U commande les lampes du véhicule actif. Sans lampes, la touche reste sans effet. En sortie, U commande les lampes du casque. Celles de la station ont leur propre bouton sur la fiche de sortie.",
+      "lampes|éclairage|lampe du casque"
+    ],
+    "ru": [
+      "Почему U не включает свет?",
+      "На главном экране U переключает свет текущего аппарата. Если фонарей нет, клавиша не действует. Во время выхода U управляет фонарями шлема. Для света станции на панели выхода есть отдельная кнопка.",
+      "свет|фонарь|фонари"
+    ]
+  },
+  {
+    "id": "climb",
+    "section": "s3-9",
+    "zh": [
+      "怎么不用喷气上下机械臂？",
+      "握住扶手点「沿扶手上臂」，到脚板后「锁靴」。结束时点「乘臂送返并攀回舱口」。这条路线不用 RCS。 建议先试天和节点舱和大臂，或问天气闸和小臂。选择「尽量靠近舱口」。攀爬时空格暂停或继续，也可原路退回。回程中保持锁靴，机械臂沿载人路径送返，停稳且扶手可达后自动松靴攀回，舱门自动打开。路线不通时保持抓握或锁靴，可换脚板方向或上臂点。Home 默认沿用上臂方式。",
+      "攀爬|爬回|爬上|爬行|送返|下臂|不用+rcs|不用+喷气|沿扶手"
+    ],
+    "en": [
+      "How do I climb aboard and return without jets?",
+      "Hold on and choose Climb aboard via rails, then Lock boots. Finish with Ride back and climb to hatch. No RCS is used. Try Tianhe with the large arm or Wentian with the small arm. Prefer near hatch. Space pauses or resumes a climb. Backtrack reverses it. The arm retraces the ride with boots locked. Once stopped within reach, the crew unlocks, climbs back and enters the reopened hatch. If blocked, keep your grip or boots locked. Try another stance or pickup point. Home follows the boarding method.",
+      "climb|without+rcs|ride back|backtrack|dismount"
+    ],
+    "fr": [
+      "Comment monter et revenir sans propulsion ?",
+      "Gardez votre prise et choisissez Monter par les barres, puis Verrouiller les bottes. Terminez par Retour par le bras et les barres, sans RCS. Essayez Tianhe avec le grand bras ou Wentian avec le petit. Préférez un point près du sas. Espace suspend ou reprend la progression. Vous pouvez revenir sur vos pas. Bottes verrouillées, le bras refait le trajet en sens inverse. À l’arrêt, si les barres sont accessibles, les bottes se déverrouillent et vous regagnez le sas rouvert. Sinon, vous restez accroché. Essayez une autre posture ou un autre point. Home reprend le mode choisi à l’aller.",
+      "sans+rcs|par les barres|sans propulsion"
+    ],
+    "ru": [
+      "Как подняться и вернуться без тяги?",
+      "Выберите «Подняться по поручням», затем «Зафиксировать ботинки». Для возврата без RCS нажмите «Назад на манипуляторе и по поручням». Попробуйте большой манипулятор у Тяньхэ или малый у Вэньтяня. Выберите место ближе к люку. Пробел останавливает и возобновляет движение по поручням. Можно вернуться тем же путём. На обратном пути манипулятор повторяет движения в обратном порядке. Ботинки освобождаются только после остановки, если поручни доступны. Люк открывается автоматически. Если путь закрыт, захват сохраняется. Можно сменить положение тела или место посадки. Home использует способ посадки.",
+      "без+rcs|без тяги|по поручням"
+    ]
+  },
+  {
+    "id": "zenith",
+    "section": "s3-9",
+    "zh": [
+      "天和大臂为什么不能在原位接人？",
+      "天和独立大臂需要先锁在天顶基座，再从上方接人。可在舱内点「提前移大臂至天顶」，或出舱后保留「尽量靠近舱口」让大臂自动换座。选「当前臂端位置」且大臂不在上方时，会拒绝安装。问天小臂与组合臂沿用各自的支撑点。",
+      "天顶|大臂+原位|换座|提前移臂"
+    ],
+    "en": [
+      "Why does the large arm move overhead?",
+      "The large arm moves atop Tianhe, then lowers to the boarding point. You can preposition it before exit. (Preposition large arm overhead) Lock the large arm at Tianhe’s zenith and lower the tip above the hatch. Select Prefer near hatch for automatic positioning.",
+      "zenith|preposition|overhead"
+    ],
+    "fr": [
+      "Pourquoi le grand bras monte-t-il au zénith ?",
+      "Le grand bras rejoint le zénith de Tianhe puis descend au point d’embarquement. Vous pouvez le préparer avant la sortie. (Prépositionner le grand bras au zénith) Verrouillez le grand bras au zénith de Tianhe et abaissez son extrémité au-dessus du sas. Choisissez Près du sas si possible pour le placement automatique.",
+      "zénith|prépositionner"
+    ],
+    "ru": [
+      "Почему большой манипулятор поднимается?",
+      "Манипулятор поднимется на Тяньхэ и опустится к месту посадки. Его можно подготовить до выхода. (Заранее поднять большой манипулятор) Закрепите большой манипулятор сверху на Тяньхэ и подведите наконечник к люку. Для автоматической установки выберите «Ближе к люку».",
+      "верхний узел|заранее поднять"
+    ]
   }
 ]

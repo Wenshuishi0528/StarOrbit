@@ -12,6 +12,7 @@ import {
 } from './station-arm-camera-guide.js';
 import { createArmCapturePanel } from './station-arm-capture-panel.js';
 import { createStationArmOperations } from './station-arm-operations.js';
+import { stationOrbitNear } from './station-camera-depth.js';
 import { armReferenceBasis, renderArmReference } from './station-arm-reference.js';
 import { createArmWorkpanel, reasonText } from './station-arm-workpanel.js';
 import {
@@ -1164,7 +1165,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     else if (view === 'site') followSite();
     else followCamera();
     const distance = camera.position.distanceTo(controls.target);
-    camera.near = view === 'external' ? Math.max(0.01, distance / 150) : 0.014;
+    camera.near = controls.enabled ? stationOrbitNear(sim, distance, 0.014) : 0.014;
     camera.far = Math.max(3000, distance * 5);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -1605,6 +1606,7 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
   return {
     open,
     evaEnd: operations.evaEnd,
+    guardEva: operations.guardEva,
     prepareEva: operations.prepareEva,
     pairEva: (large, small, separate) =>
       operations.command(large, separate ? 'separate' : 'assemble', small),

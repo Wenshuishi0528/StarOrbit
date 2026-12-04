@@ -111,7 +111,11 @@ export function createEvaObstacles(model, groups, hatch, footHardware) {
         if (!mesh.visible || mesh.name.startsWith('StationArmTeaching') || mesh.userData.evaRuntime)
           return;
         dynamic ||= /^ARM_(TH|WT)_MOBILE$|^roll_|^pitch_/.test(mesh.name);
-        if (mesh.isMesh && mesh.geometry.attributes.position?.count >= 3) {
+        if (
+          mesh.isMesh &&
+          !mesh.userData.solarDisplay &&
+          mesh.geometry.attributes.position?.count >= 3
+        ) {
           if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
           const row = {
             mesh,

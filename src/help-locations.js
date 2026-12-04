@@ -34,6 +34,9 @@ export const manualLocations = {
   's3-4': [{ label: '显示导航球', selector: '#attitudeNavball' }],
   's3-5': [{ label: '自由飞行', selector: '#openFreeFlight' }],
   's3-6': [lab],
+  's3-7': [{ label: '机械臂作业', selector: '#openStationArm' }],
+  's3-8': [{ label: '舱段转位', selector: '#openStationTransposition' }],
+  's3-9': [{ label: '航天员出舱', selector: '#openStationEva' }],
 
   's4-1': [scope],
   's4-2': [scope],

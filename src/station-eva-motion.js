@@ -42,6 +42,20 @@ function between(from, to, t) {
   const c = centre(from.p, from.q).lerp(centre(to.p, to.q), t);
   return { p: boots(c, q), q };
 }
+export { between as betweenEvaPoses };
+
+export const maxGripGap = 1.05;
+export const climbWaist = (pose, anchor) =>
+  new Vector3(anchor.hand === 'L' ? 0.19 : -0.19, 1.02, 0.17).applyQuaternion(pose.q).add(pose.p);
+
+export function tetherClear(pose, anchor, passage, sweep) {
+  const belt = climbWaist(pose, anchor),
+    length = belt.distanceTo(anchor.point);
+  if (length > 1.65) return false;
+  // The connection at the bar itself is in contact by design.
+  const end = anchor.point.clone().lerp(belt, Math.min(1, 0.08 / length));
+  return !sweep(belt, end, 0.012, { passage, part: 'tether' });
+}
 // Shortest rotation in body axes, independent of the sign of either quaternion.
 function rotationVector(from, to) {
   const q = from.clone().conjugate().multiply(to);
@@ -88,6 +102,7 @@ export function createEvaMotion({
     hold = null,
     braking = false;
   let route = [],
+    climb = null,
     trail = [],
     nearFoot = false,
     lockRequested = false,
@@ -139,14 +154,14 @@ export function createEvaMotion({
     )
       trail.push(current());
   }
-  function bodyPath(from, to) {
+  function bodyPath(from, to, passage = null, bounds = deployed) {
     // The sweep API handles complete segments. Subdivide rotations as well:
     // the top of the helmet follows an arc as the astronaut turns in place.
     const count = Math.max(1, Math.ceil(from.q.angleTo(to.q) / 0.18));
     let previous = from;
     for (let i = 1; i <= count; i++) {
       const next = between(from, to, i / count);
-      const hit = collision(previous, next, null, deployed);
+      const hit = collision(previous, next, passage, bounds);
       if (hit) return { ...hit, fraction: (i - 1 + hit.fraction) / count };
       previous = next;
     }
@@ -273,6 +288,110 @@ export function createEvaMotion({
     hold = null;
     braking = false;
   }
+  const climbClear = (a, b, passage) => !bodyPath(a, b, passage, stowed);
+  const samePose = (a, b) => a && b && a.p.distanceTo(b.p) < 0.015 && a.q.angleTo(b.q) < 0.015;
+  function startClimb(path, home) {
+    if (home ? !['on-foot', 'ready-foot'].includes(mode) : !['on-rail', 'holding'].includes(mode))
+      return failed('autopilot-active');
+    if (
+      !Array.isArray(path) ||
+      path.length < 2 ||
+      path.some(
+        (node) =>
+          !node?.point?.isVector3 ||
+          !node?.p?.isVector3 ||
+          !node?.q?.isQuaternion ||
+          !Number.isFinite(node.point.lengthSq() + node.p.lengthSq()) ||
+          !(Math.abs(node.q.lengthSq() - 1) < 1e-5)
+      ) ||
+      !samePose(path[0], home ? grip() : current()) ||
+      !samePose(path.at(-1), framePose(footFrame())) ||
+      (home && !samePose(path.at(-1), current()))
+    )
+      return failed('rail-route-unavailable');
+    // The route is always specified from the first handhold to the
+    // boot catches, even when the crew will traverse it backwards.
+    const legs = [];
+    let duration = 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1],
+        b = path[i];
+      if (a.point.distanceTo(b.point) > maxGripGap) return failed('rail-route-unavailable');
+      if (!climbClear(home ? b : a, home ? a : b, b.passage)) return failed('route-obstructed');
+      const time = Math.max(
+        0.65,
+        centre(a.p, a.q).distanceTo(centre(b.p, b.q)) / 0.26,
+        a.q.angleTo(b.q) / 0.55
+      );
+      legs.push({ a, b, time, start: duration });
+      duration += time;
+    }
+    const first = home ? legs.at(-1) : legs[0];
+    climb = {
+      origin: home ? 'holding' : mode,
+      home,
+      legs,
+      duration,
+      elapsed: home ? duration : 0,
+      paused: false,
+      retreat: false,
+      enter: home,
+      progress: { from: first.a, to: first.b, t: home ? 1 : 0 },
+    };
+    mode = 'climbing';
+    packTarget = 0;
+    reason = null;
+    rest();
+    return ok();
+  }
+  function stopClimb(message) {
+    rest();
+    climb.paused = true;
+    reason = message;
+  }
+  function climbStep(dt) {
+    if (climb.paused || pack > 0) return;
+    const back = climb.home !== climb.retreat;
+    if (!back && !samePose(climb.legs.at(-1).b, framePose(footFrame())))
+      return stopClimb('foot-unavailable');
+    // Land precisely on each intermediate handhold. Never take a
+    // shortcut across a corner or combine two passage exceptions.
+    const leg =
+      (back
+        ? climb.legs.find((l) => l.start + l.time >= climb.elapsed)
+        : climb.legs.find((l) => l.start + l.time > climb.elapsed)) || climb.legs.at(-1);
+    const elapsed = MathUtils.clamp(
+      climb.elapsed + (back ? -dt : dt),
+      leg.start,
+      leg.start + leg.time
+    );
+    const t = MathUtils.smoothstep(elapsed - leg.start, 0, leg.time);
+    const pose = between(leg.a, leg.b, t),
+      old = current();
+    if (
+      collision(old, pose, leg.b.passage, stowed) ||
+      !tetherClear(pose, leg.a, leg.b.passage, sweep)
+    )
+      return stopClimb('route-obstructed');
+    climb.elapsed = elapsed;
+    climb.progress = { from: leg.a, to: leg.b, t };
+    position.copy(pose.p);
+    quaternion.copy(pose.q);
+    velocity.copy(centre(pose.p, pose.q)).sub(centre(old.p, old.q)).divideScalar(dt);
+    angularVelocity.copy(rotationVector(old.q, pose.q)).divideScalar(dt);
+    if (back ? elapsed > 0 : elapsed < climb.duration) return;
+    rest();
+    if (!back) {
+      mode = 'ready-foot';
+      return;
+    }
+    const enter = climb.enter;
+    mode = climb.origin;
+    climb = null;
+    // A mid-climb return to an exterior bar ends on that bar. Only a
+    // separate subsequent flight request may start the RCS backpack.
+    if (enter && mode === 'holding') returnHome();
+  }
   function moveThroughHatch(nextMode) {
     mode = nextMode;
     rest();
@@ -341,6 +460,30 @@ export function createEvaMotion({
     return ok();
   }
   function command(action, contact) {
+    if (action === 'climb-foot' || action === 'climb-home')
+      return startClimb(contact, action === 'climb-home');
+    if (climb) {
+      if (action === 'dock-foot' && mode === 'ready-foot') {
+        const target = framePose(footFrame());
+        if (!samePose(current(), target) || !climbClear(current(), target, 'foot'))
+          return failed('foot-unavailable');
+        position.copy(target.p);
+        quaternion.copy(target.q);
+        rest();
+        mode = 'on-foot';
+        climb = reason = null;
+      } else if (action === 'brake') stopClimb(null);
+      else if (['resume-climb', 'retreat-climb', 'return'].includes(action)) {
+        if (action === 'retreat-climb' || action === 'return') {
+          climb.retreat = action === 'return' ? !climb.home : true;
+          climb.enter = action === 'return';
+          mode = 'climbing';
+        }
+        reason = null;
+        climb.paused = false;
+      } else return failed('autopilot-active');
+      return ok();
+    }
     if (action === 'return') return returnHome();
     if (mode === 'holding') {
       if (action === 'enter') return moveThroughHatch('entering');
@@ -564,6 +707,8 @@ export function createEvaMotion({
   function substep(dt, input) {
     jets.fill(0);
     pack = MathUtils.clamp(pack + MathUtils.clamp(packTarget - pack, -dt * 2.5, dt * 2.5), 0, 1);
+    if (mode === 'climbing') return climbStep(dt);
+    if (mode === 'ready-foot') return;
     if (mode === 'inside' || mode === 'holding') {
       const pose = mode === 'holding' ? grip() : cabin();
       if (pose) {
@@ -742,6 +887,11 @@ export function createEvaMotion({
       thrusters: Math.max(...jets),
       reason,
       braking,
+      climb: climb?.progress || null,
+      climbPaused: !!climb?.paused,
+      climbHome: !!climb?.home,
+      climbRetreat: !!climb?.retreat,
+      climbProgress: climb ? Math.abs(Number(climb.home) - climb.elapsed / climb.duration) : 0,
       departing,
       footAvailable: !!footFrame(),
       lockReady: !departing && !!bootReady(),
@@ -750,6 +900,11 @@ export function createEvaMotion({
   }
   return {
     command,
+    climbClear,
+    hatchGrip() {
+      const pose = grip();
+      return pose && { mode: 'holding', position: pose.p, quaternion: pose.q };
+    },
     canApproach(feet) {
       const goal = framePose(feet, footStandoff);
       if (!goal) return false;

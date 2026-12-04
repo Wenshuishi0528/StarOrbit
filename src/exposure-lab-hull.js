@@ -46,6 +46,7 @@ function visibleBounds(root, excludeWings = false) {
 // Normals are in body coordinates so the same surface can be relit at every time.
 function surfaceMaterial(source, normalPass) {
   const material = new THREE.MeshBasicMaterial({
+    visible: source.visible,
     color: source.color ?? 0xffffff,
     map: source.map ?? null,
     alphaMap: source.alphaMap ?? null,

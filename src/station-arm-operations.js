@@ -14,6 +14,7 @@ import {
   capturePath,
 } from './station-arm-path.js';
 import { combinedKinematics, pairedSweep, pairRoute } from './station-arm-pair.js';
+import { pickupPath } from './station-arm-pickup.js';
 import { bindTianheTerminal, terminalPhases } from './station-arm-terminal.js';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
 import { servoStep } from './station-arm-servo.js';
@@ -172,14 +173,10 @@ export function createStationArmOperations({
   const parentCore = (id) => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : 'TH');
   const armCore = (a) => (a.rig.type === 'TH' ? a.id : parentCore(a.id));
   const motors = createArmWingDrive(groups, wingDrive);
-  const solarControl = createArmSolarControl(
-    motors,
-    arms,
-    armCore,
-    (core, side) =>
-      (side === 'left' ? arms.get(core)?.wingAssist?.current : undefined) ??
-      workWings.angle(core, side)
-  );
+  const solarControl = createArmSolarControl(motors, arms, armCore, (core, side) => {
+    const assist = arms.get(core)?.wingAssist;
+    return assist?.side === side ? assist.current : workWings.angle(core, side);
+  });
   const solarWing = {
     ...motors,
     set: (id, degrees, side) => solarControl.set(job, id, degrees, side),
@@ -212,7 +209,10 @@ export function createStationArmOperations({
     a.drivers[end](value);
     a.rig.mobile.updateWorldMatrix(true, true);
   }
+  let waitingCrew = null;
   function armsObstruct(a) {
+    const crewHit = waitingCrew?.(a.task.collisionLinks());
+    if (crewHit) return crewHit;
     for (const b of arms.values()) {
       if (a === b || !b.task) continue;
       const large = a.rig.type === 'TH' ? a : b,
@@ -370,7 +370,8 @@ export function createStationArmOperations({
       workWings.load(saved.workWings);
       for (const [id, record] of Object.entries(saved.arms || {})) {
         const wing = record.wingAssist;
-        if (!wing || wing.side !== 'left' || !solarWing.available(id)) continue;
+        if (!wing || !solarWing.available(id, wing.side) || !['left', 'right'].includes(wing.side))
+          continue;
         if (
           ![wing.original, wing.current, wing.target].every(
             (v) => Number.isFinite(v) && Math.abs(v) <= 180
@@ -380,7 +381,7 @@ export function createStationArmOperations({
         const a = addArm(id);
         if (!a) continue;
         a.wingAssist = copy(wing);
-        solarWing.set(id, wing.current);
+        solarWing.set(id, wing.current, wing.side);
       }
       solarControl.restore(saved.wingPose);
     }
@@ -558,7 +559,7 @@ export function createStationArmOperations({
     }
     for (const [id, a] of [...arms])
       if (rigs.get(id) !== a.rig || groups[id] !== a.rig.group) {
-        if (a.wingAssist) solarWing.set(id, null);
+        if (a.wingAssist) solarWing.set(id, null, a.wingAssist.side);
         if (workWings.has(id)) workWings.release(id);
         removed.add(id);
         removedArms.add(id);
@@ -912,11 +913,21 @@ export function createStationArmOperations({
           ? 'end-occupied'
           : null;
     const needsDeploy = end.needsDeploy || arm.berthLocked;
+    const zenith = zenithSite(arm);
+    const fixed = arm.supportEnd === 'shoulder' ? arm.rig.baseTip : arm.rig.tip;
+    const zenithLocked =
+      !!zenith &&
+      arm.base === zenith.id &&
+      arm.grips[arm.supportEnd] >= 0.999 &&
+      frameError(world(fixed), world(zenith.object)).aligned;
     return {
       id: arm.id,
       kind: arm.rig.type,
       armIds: members.map((member) => member.id),
       workingEnd: end.workingEnd,
+      zenithLocked,
+      changingBase: job?.verb === 'zenith' && job.owner === arm.id,
+      elbow: arm.rig.joints[3].node,
       tip: end.tip,
       combined: end.combined,
       busy,
@@ -1154,24 +1165,44 @@ export function createStationArmOperations({
         fullPose = (q) => [...q, ...a.task.angles];
       } else joints = [...large.rig.joints, ...a.rig.joints];
     }
-    const step = servoStep(
-      (q) => forward(fullPose(q)),
-      joints,
-      moving,
-      axes,
-      seconds,
-      options.fine,
-      options.referenceBasis,
-      (q, frame, weight) => {
-        const point = position(frame),
-          scale = 1 / VIEW_UNITS_PER_METRE;
-        if (!chain) return a.kin.jacobian(q, support, a.supportEnd, point, weight, scale);
-        const cols = chain.jacobian(fullPose(q), point, weight, scale);
-        if (options.driveGroup === 'small') return cols.slice(7);
-        if (options.driveGroup === 'large') return cols.slice(0, 7);
-        return cols;
-      }
-    );
+    // Follow the flown joint path backwards with the boots still locked.
+    // Reuse the ordinary pilot collision checks below on every return step.
+    function retrace() {
+      const trail = options.rideTrail;
+      if (!trail || !options.payloadObstruction || trail.length < 2)
+        return { moved: false, reason: 'rail-route-unavailable' };
+      const to = trail.at(-2);
+      if (to.length !== start.length || angleDistance(start, trail.at(-1)) > 0.01)
+        return { moved: false, reason: 'rail-route-unavailable' };
+      const turn = angleDistance(start, to);
+      const distance =
+        position(forward(start)).distanceTo(position(forward(to))) / VIEW_UNITS_PER_METRE;
+      const fraction = Math.min(
+        1,
+        Math.min(0.1, seconds) / Math.max(turn / 6, distance / 0.22, 1e-6)
+      );
+      return { moved: fraction > 0, angles: start.map((q, i) => q + (to[i] - q) * fraction) };
+    }
+    const step = options.retrace
+      ? retrace()
+      : servoStep(
+          (q) => forward(fullPose(q)),
+          joints,
+          moving,
+          axes,
+          seconds,
+          options.fine,
+          options.referenceBasis,
+          (q, frame, weight) => {
+            const point = position(frame),
+              scale = 1 / VIEW_UNITS_PER_METRE;
+            if (!chain) return a.kin.jacobian(q, support, a.supportEnd, point, weight, scale);
+            const cols = chain.jacobian(fullPose(q), point, weight, scale);
+            if (options.driveGroup === 'small') return cols.slice(7);
+            if (options.driveGroup === 'large') return cols.slice(0, 7);
+            return cols;
+          }
+        );
     if (!step.moved) return { ...(step.reason ? fail(step.reason) : okay()), ...who };
     const goal = fullPose(step.angles);
     const targetTip = forward(goal).multiply(pilot.clone().invert());
@@ -1210,6 +1241,11 @@ export function createStationArmOperations({
     else if (!a.task.move(goal, checkRider)) hit = a.task.blockedMesh;
     const reached = large ? [...large.task.angles, ...a.task.angles] : a.task.angles;
     who.moved = angleDistance(start, reached) > 1e-6;
+    if (options.retrace) {
+      const trail = options.rideTrail;
+      if (angleDistance(reached, trail.at(-2)) < 1e-6) trail.pop();
+      else trail[trail.length - 1] = reached.slice();
+    } else if (who.moved && options.rideTrail) recordMotion(options.rideTrail, start, reached);
     if (large && who.moved) {
       solarControl.manual(armCore(large));
       refreshCaptureGuard(a);
@@ -1380,6 +1416,33 @@ export function createStationArmOperations({
         const site = find(step.site);
         if (!site) return fail('support-removed');
         const route = zenithDeparture(a, site);
+        if (route.reason === 'zenith-path-blocked' && !step.triedBeta) {
+          // The direct lift, calibrated passages and local detours all
+          // failed. Try one wing at a time, shortest safe excursion first.
+          // Do not commit a motor command without a complete verified lift.
+          const options = [];
+          for (const side of ['left', 'right']) {
+            if (a.wingAssist && a.wingAssist.side !== side) continue;
+            const here = solarWing.read(a.id, side);
+            if (here === null) continue;
+            for (const angle of [0, 75, -75]) {
+              const travel = Math.abs(wingDelta(here, angle));
+              if (travel >= 0.05) options.push({ side, here, angle, travel });
+            }
+          }
+          options.sort((l, r) => l.travel - r.travel);
+          for (const { side, here, angle } of options) {
+            if (solarWing.sweep(a.id, here, angle, arms, side)) continue;
+            if (!solarWing.preview(a.id, angle, () => zenithDeparture(a, site).ok, side)) continue;
+            job.steps.splice(
+              job.i + 1,
+              0,
+              { kind: 'solar-wing', arm: a.id, angle, side },
+              { ...step, triedWings: true, triedBeta: true }
+            );
+            return okay();
+          }
+        }
         if (
           route.reason === 'zenith-path-blocked' &&
           !step.triedWings &&
@@ -1399,28 +1462,6 @@ export function createStationArmOperations({
               { ...step, triedWings: true }
             );
             break;
-          }
-        }
-        if (
-          route.reason === 'zenith-path-blocked' &&
-          !step.triedBeta &&
-          solarWing.available(a.id)
-        ) {
-          const here = solarWing.read(a.id);
-          const positions = [75, -75].sort(
-            (l, r) => Math.abs(wingDelta(here, l)) - Math.abs(wingDelta(here, r))
-          );
-          for (const angle of positions) {
-            if (Math.abs(wingDelta(here, angle)) < 0.05 || solarWing.sweep(a.id, here, angle, arms))
-              continue;
-            if (!solarWing.preview(a.id, angle, () => zenithDeparture(a, site).ok)) continue;
-            job.steps.splice(
-              job.i + 1,
-              0,
-              { kind: 'solar-wing', arm: a.id, angle },
-              { ...step, triedWings: true, triedBeta: true }
-            );
-            return okay();
           }
         }
         if (!route.ok) return route;
@@ -1862,9 +1903,11 @@ export function createStationArmOperations({
         break;
       }
       if (s.kind === 'solar-wing') {
+        const side = (s.restore ? a.wingAssist?.side : s.side) || 'left';
+        if (a.wingAssist && a.wingAssist.side !== side) return fail('solar-wing-obstructed');
         if (s.restore && a.wingAssist && wingTracking()) {
           a.wingAssist = null;
-          solarWing.set(a.id, null);
+          solarWing.set(a.id, null, side);
           job.i++;
           continue;
         }
@@ -1872,14 +1915,14 @@ export function createStationArmOperations({
           job.i++;
           continue;
         }
-        if (!solarWing.available(a.id)) return fail('support-removed');
-        const current = solarWing.read(a.id),
+        if (!solarWing.available(a.id, side)) return fail('support-removed');
+        const current = solarWing.read(a.id, side),
           target = s.restore ? a.wingAssist.original : s.angle;
-        const hit = solarWing.sweep(a.id, current, target, arms);
+        const hit = solarWing.sweep(a.id, current, target, arms, side);
         if (hit) return fail('solar-wing-obstructed', hit);
-        a.wingAssist ??= { side: 'left', original: current, current, target };
+        a.wingAssist ??= { side, original: current, current, target };
         a.wingAssist.target = target;
-        solarWing.set(a.id, current);
+        solarWing.set(a.id, current, side);
         job.phase = s.restore ? 'restoring-solar-wing' : 'clearing-solar-wing';
         job.motion = { kind: 'solar-wing', to: target };
         break;
@@ -2409,6 +2452,11 @@ export function createStationArmOperations({
     const previous = a.task.angles;
     const full = (q) => (carrier ? [...carrier.task.angles, ...q] : q);
     const start = full(previous);
+    // If the current pickup is already within reach, avoid repositioning
+    // the whole arm for a negligible improvement at the hatch.
+    if (pickup?.climb && pickup.distance() < 2.7 && !blocked(true)) return okay();
+    const path = pickupPath(a, carrier, mounting, blocked, pickup);
+    if (path) return deployPath(path);
     let goal;
     function clearPath(next) {
       if (!a.task.applyCoordinatedPose(next)) return false;
@@ -2454,7 +2502,10 @@ export function createStationArmOperations({
           goal = full(q);
           break;
         }
-        if (!goal && !blocked()) return okay();
+        if (!goal && !blocked(!!pickup.climb)) return okay();
+        // Turning the wrist at a distant worksite cannot put a hatch
+        // handhold in reach for a rail transfer.
+        if (!goal && pickup.climb && initial > 5) return fail('foot-obstructed');
       }
       search: for (const angle of goal ? [] : angles) {
         for (const index of axes) {
@@ -2472,14 +2523,19 @@ export function createStationArmOperations({
       a.task.applyCoordinatedPose(previous);
       blocked(); // Restore the EVA collision tree after the speculative poses.
     }
-    if (!goal) return fail('foot-obstructed');
-    const owner = carrier ? carrier.id : undefined;
-    const res = begin(a.id, 'deploy', [
-      carrier ? { kind: 'pair-joints', owner, arm: a.id, q: goal } : joints(a.id, goal),
-      event('deployed', { owner, arm: a.id, trail: [start, goal] }),
-    ]);
-    if (res.ok && job) job.evaDeployment = true;
-    return res;
+    return goal ? deployPath([goal]) : fail('foot-obstructed');
+    function deployPath(route) {
+      if (!route.length) return okay();
+      const owner = carrier ? carrier.id : undefined;
+      const res = begin(a.id, 'deploy', [
+        ...route.map((q) =>
+          carrier ? { kind: 'pair-joints', owner, arm: a.id, q } : joints(a.id, q)
+        ),
+        event('deployed', { owner, arm: a.id, trail: [start, ...route] }),
+      ]);
+      if (res.ok && job) job.evaDeployment = true;
+      return res;
+    }
   }
   function retrySteps(a, targetId, alternative = false) {
     const memo = a.carrierHome;
@@ -2772,25 +2828,26 @@ export function createStationArmOperations({
       return true;
     }
     if (motion.kind === 'solar-wing') {
-      if (!a?.wingAssist || !solarWing.available(a.id)) {
+      const side = a?.wingAssist?.side;
+      if (!a?.wingAssist || !solarWing.available(a.id, side)) {
         rejected(fail('support-removed'));
         return true;
       }
-      const current = solarWing.read(a.id),
+      const current = solarWing.read(a.id, side),
         delta = wingDelta(current, motion.to);
       const turn = Math.sign(delta) * Math.min(Math.abs(delta), dt * SOLAR_WING_DEGREES_PER_SECOND);
       const arrived = Math.abs(delta - turn) < 0.00001;
       const next = arrived ? motion.to : wingDelta(0, current + turn);
-      const hit = solarWing.sweep(a.id, current, next, arms);
+      const hit = solarWing.sweep(a.id, current, next, arms, side);
       if (hit) {
         rejected(fail('solar-wing-obstructed', hit));
         return true;
       }
       a.wingAssist.current = next;
-      solarWing.set(a.id, next);
+      solarWing.set(a.id, next, side);
       if (arrived) {
         if (step.restore) {
-          solarWing.set(a.id, workWings.has(a.id) ? a.wingAssist.original : null);
+          solarWing.set(a.id, workWings.has(a.id) ? a.wingAssist.original : null, side);
           a.wingAssist = null;
         }
         job.motion = null;
@@ -2841,7 +2898,14 @@ export function createStationArmOperations({
       if (motion.kind === 'paired') {
         const large = arms.get(step.owner);
         const at = [...large.task.angles, ...a.task.angles];
-        const hit = pairedSweep(large, a, at, q, true);
+        const hit = pairedSweep(
+          large,
+          a,
+          at,
+          q,
+          true,
+          job.evaDeployment ? ARM_SWEEP_DEGREES : undefined
+        );
         if (hit) {
           rejected(fail('obstructed', hit));
           return true;
@@ -2933,11 +2997,14 @@ export function createStationArmOperations({
     tool,
     jogTool,
     evaEnd,
+    guardEva(check) {
+      waitingCrew = check;
+    },
     prepareEva(id, mounting = 'side', blocked, pickup) {
       const end = evaEnd(id);
       if (!end?.available) return fail(end?.reason || 'no-arm');
-      if (end.needsDeploy) {
-        const result = command(end.id, 'deploy');
+      if (pickup?.zenith || end.needsDeploy) {
+        const result = command(end.id, pickup?.zenith ? 'zenith' : 'deploy');
         if (result.ok && job) job.evaDeployment = true;
         return result;
       }
@@ -2956,7 +3023,7 @@ export function createStationArmOperations({
       // keep the pilot frame at the rider even when only one member moves.
       return jogTool(end.id, axes, dt, {
         ...options,
-        driveGroup: options.group || 'both',
+        driveGroup: options.retrace ? 'both' : options.group || 'both',
         referenceBasis: undefined,
         capture: false,
       });

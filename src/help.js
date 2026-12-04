@@ -70,7 +70,9 @@ export function installHelp(music) {
     loadTicket = 0,
     opening = null;
   const openChapters = new Set();
-  const workspacePanels = 'dialog, .world-explorer, .planet-observatory, #xuntianScope';
+  const workspacePanels =
+    'dialog, .world-explorer, .planet-observatory, #xuntianScope, #stationEvaPanel';
+  const stationTour = () => view === 'tour' && (tourId === 'arm' || tourId === 'eva');
   const openWorkspaces = () =>
     Array.from(document.querySelectorAll(workspacePanels)).filter((el) =>
       el.tagName === 'DIALOG' ? el.open : !el.hidden
@@ -159,6 +161,7 @@ export function installHelp(music) {
     if (!selector) return null;
     const el = document.querySelector(selector);
     if (view === 'location') return availableLocation(location);
+    if (stationTour()) return availableLocation({ selector }) || $('missionSelect');
     if (el?.hidden && el.id === 'openXuntianMap') return $('missionSelect');
     if (el?.closest('#toolbarActions')?.hidden) return $('toolsToggle');
     return el;
@@ -383,7 +386,8 @@ export function installHelp(music) {
     }
     clearTarget();
     panel.removeAttribute('data-visiting');
-    if (nextView === 'location') previouslyOpen = new Set(openWorkspaces());
+    if (nextView === 'location' || (nextView === 'tour' && ['arm', 'eva'].includes(id)))
+      previouslyOpen = new Set(openWorkspaces());
     location = options.location || null;
     selector = location?.selector || '';
     view = nextView;
@@ -740,17 +744,22 @@ export function installHelp(music) {
   contents.before(locationLinks);
   const locationAvailability = new MutationObserver(() => {
     if (view === 'manual') refreshLocationButtons();
-    if (view === 'location') schedule();
+    if (view === 'location' || stationTour()) schedule();
   });
   // Let modules use their own controls and Escape handling. Return to the article
   // after the last workspace opened during this location visit closes.
   function workspaceChanged() {
-    if (view !== 'location' || panel.hidden) return;
+    if ((view !== 'location' && !stationTour()) || panel.hidden) return;
     const visiting = openWorkspaces().some((el) => !previouslyOpen.has(el));
     if (visiting) {
       panel.setAttribute('data-visiting', '');
       spotlight.toggleAttribute('hidden', true);
-    } else if (panel.hasAttribute('data-visiting')) returnToSection();
+    } else if (panel.hasAttribute('data-visiting')) {
+      if (stationTour()) {
+        panel.removeAttribute('data-visiting');
+        highlight();
+      } else returnToSection();
+    }
   }
   const workspaceObserver = new MutationObserver(workspaceChanged);
   document.addEventListener(
@@ -919,14 +928,16 @@ export function installHelp(music) {
         )
       );
     } else if (view === 'manualIndex') manualIndex();
-    else if (isTour) tourPage(page, i + 1);
-    else if (isLocation) {
-      watchLocation(document.querySelector(selector));
-      for (const workspace of document.querySelectorAll(workspacePanels))
-        workspaceObserver.observe(workspace, {
-          attributes: true,
-          attributeFilter: ['open', 'hidden'],
-        });
+    else if (isTour || isLocation) {
+      if (isTour) tourPage(page, i + 1);
+      if (isLocation || stationTour()) {
+        watchLocation(document.querySelector(selector));
+        for (const workspace of document.querySelectorAll(workspacePanels))
+          workspaceObserver.observe(workspace, {
+            attributes: true,
+            attributeFilter: ['open', 'hidden'],
+          });
+      }
     } else {
       addLocationLinks();
       const article = node('article', undefined, 'help-article');
@@ -941,7 +952,7 @@ export function installHelp(music) {
       if (sectionId === 's4-2') examples();
     }
     contents.scrollTop = isManual ? manualOffset : dirScroll[view] || 0;
-    if (isTour || (isLocation && !panel.hasAttribute('data-visiting'))) highlight();
+    if ((isTour || isLocation) && !panel.hasAttribute('data-visiting')) highlight();
   }
   function advance(direction) {
     const isTour = view === 'tour';

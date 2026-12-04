@@ -31,6 +31,8 @@ export function checkSolarFilter(sim) {
     const geo = new THREE.PlaneGeometry(dimensions[0] * units, dimensions[1] * units);
     geo.translate(shift * units, 0, 0);
     const material = original.clone();
+    // A flexible wing keeps this legacy cell material on a hidden sampling mesh.
+    material.visible = true;
     material.name = name;
     const card = new THREE.Mesh(geo, material);
     card.position.x = -shift * units;

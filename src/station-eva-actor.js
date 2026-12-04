@@ -192,7 +192,7 @@ export function createEvaActor(gltf, model) {
         ? 'EVA_Exit'
         : s.mode === 'entering'
           ? 'EVA_Ingress'
-          : s.mode === 'on-foot' || s.lockReady || s.departing
+          : s.mode === 'on-foot' || s.mode === 'climbing' || s.lockReady || s.departing
             ? 'EVA_Stand'
             : 'EVA_Float';
     motionClip(clip);
@@ -236,16 +236,20 @@ export function createEvaActor(gltf, model) {
     restraint.updateMatrix();
     return m;
   }
-  function boardingObstruction(end, mounting, obstacles) {
+  function boardingObstruction(end, mounting, obstacles, climb = false) {
     obstacles.refresh();
     const feet = nativeFrameToMetres(model, end.tip).multiply(offsetFor(end.kind, mounting));
-    // Cover the approach/departure corridor and both pod configurations.
-    for (const [part, y, r, x, z] of [...evaBodySpheres(1), ...evaBodySpheres(0).slice(3)]) {
+    // Rail transfers keep the pods folded and sweep their actual handhold
+    // route separately. Flight also needs a corridor above the plate.
+    const checks = climb
+      ? evaBodySpheres(0)
+      : [...evaBodySpheres(1), ...evaBodySpheres(0).slice(3)];
+    for (const [part, y, r, x, z] of checks) {
       const from = new Vector3(x, y, z).applyMatrix4(feet);
       const to = new Vector3(x, y + footStandoff, z).applyMatrix4(feet);
       const hit =
         obstacles.sweep(from, from, r, { part, passage: 'foot' }) ||
-        obstacles.sweep(from, to, r, { part, passage: 'foot' });
+        (!climb && obstacles.sweep(from, to, r, { part, passage: 'foot' }));
       if (hit) return hit;
     }
     return null;

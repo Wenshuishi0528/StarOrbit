@@ -1,6 +1,7 @@
 import { installGuestbook } from './guestbook.js';
 import { installStationEva } from './station-eva-launcher.js';
 import { installStationArmLauncher } from './station-arm-launcher.js';
+import { stationOrbitNear } from './station-camera-depth.js';
 import { installStationTranspositionPanel } from './station-transposition-panel.js';
 import { resizeRenderSurface } from './render-surface.js';
 import { installCameraFocus } from './camera-focus.js';
@@ -37,6 +38,7 @@ import { Simulation } from './simulation.js';
 import * as THREE from 'three';
 import { createOrbitControls } from './camera-controls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { installFlexibleWings } from './station-flexible-wings.js';
 import { applySolarCellSurface } from './station-solar-surface.js';
 import {
   assemblyPresetSlots,
@@ -488,7 +490,9 @@ function bounds(key) {
 // A tiny fixed near plane made nearby CAD surfaces fight when zooming out.
 function updateModelClipping() {
   const distance = camera.position.distanceTo(controls.target);
-  const near = Math.max(0.000001, distance / 100),
+  const near = sim?.capabilities.assembly
+      ? stationOrbitNear(sim, distance, 0.000001)
+      : Math.max(0.000001, distance / 100),
     far = Math.max(distance * 4, sim?.capabilities.assembly !== false ? 3000 : distance * 20);
   if (camera.near !== near || camera.far !== far) {
     camera.near = near;
@@ -791,6 +795,7 @@ async function boot() {
         }
       }
     });
+    installFlexibleWings(model);
     for (const t of Object.values(templates)) t.removeFromParent();
     loadState();
     ready = true;

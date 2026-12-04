@@ -73,7 +73,7 @@ async (page, output = 'output/playwright/help-layout') => {
     await settle();
     await openHelp();
     await byId('replayTour').click();
-    for (let i = 1; i <= 13; i++) {
+    for (let i = 1; i <= 15; i++) {
       await assertPlacement(`${width}×${height} tour ${i}`);
       if (i === 7 && (width === 1360 || width === 390)) {
         await page.screenshot({ path: `${output}/tour-7-${width}.png` });
@@ -86,7 +86,7 @@ async (page, output = 'output/playwright/help-layout') => {
         );
         await label.click();
       }
-      if (i < 13) await byId('tourNext').press('Enter');
+      if (i < 15) await byId('tourNext').press('Enter');
     }
     await byId('closeHelp').click();
   }
@@ -98,7 +98,7 @@ async (page, output = 'output/playwright/help-layout') => {
     await byId('helpSearch').fill('1.1');
     await page.locator('[data-section-id="s1-1"]').click();
     let linkedSections = 0;
-    for (let i = 0; i < 57; i++) {
+    for (let i = 0; i < 60; i++) {
       const name = await byId('helpTitle').innerText();
       const links = page.locator('[data-help-locate]:visible');
       const count = await links.count();
@@ -124,11 +124,11 @@ async (page, output = 'output/playwright/help-layout') => {
           { before, after, title }
         );
       }
-      if (i < 56) await byId('tourNext').press('Enter');
+      if (i < 59) await byId('tourNext').press('Enter');
     }
     check(
-      linkedSections === 55,
-      `${width} contextual links on 55 applicable sections`,
+      linkedSections === 58,
+      `${width} contextual links on 58 applicable sections`,
       linkedSections
     );
     await byId('closeHelp').click();

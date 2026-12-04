@@ -13,6 +13,7 @@ import {
 import { VIEW_UNITS_PER_METRE } from './missions.js';
 import { nativeFrameToMetres } from './station-eva-environment.js';
 import { EVA_COM } from './station-eva-rcs.js';
+import { betweenEvaPoses, climbWaist, maxGripGap, tetherClear } from './station-eva-motion.js';
 
 const range = 2.2;
 const centre = (status) => EVA_COM.clone().applyQuaternion(status.quaternion).add(status.position);
@@ -104,12 +105,18 @@ function reach(actor, hand) {
     new Vector3(0, -0.6, -0.8),
     new Vector3(-side, 0, 0)
   );
-  const wrist = palm.clone().sub(new Vector3(-side * 0.04, -0.118, 0.023).applyQuaternion(glove));
+  const pad = new Vector3(-side * 0.04, -0.118, 0.023);
+  const rig = { a, b, c, shoulder, hand, side, glove, pad };
+  return { ...solveGrip(rig, palm, glove), rig };
+}
+function solveGrip({ a, b, c, shoulder, hand, side, pad }, palm, glove) {
+  const wrist = palm.clone().sub(pad.clone().applyQuaternion(glove));
   const delta = wrist.clone().sub(shoulder);
   const d = delta.length(),
     axis = delta.normalize();
   const l = b.position.length(),
     r = c.position.length();
+  if (d >= l + r || d <= Math.abs(l - r)) return null;
   const along = (l * l - r * r + d * d) / (2 * d);
   const bend = new Vector3(side, -1, 0).projectOnPlane(axis).normalize();
   const upper = axis
@@ -141,6 +148,36 @@ function reach(actor, hand) {
   };
 }
 
+// Keep the palm on the selected exposed edge as the torso moves. Use
+// wrist rotation to extend reach without ever lengthening either sleeve.
+function grasp(arm, pose, point) {
+  const palm = point.clone().sub(pose.p).applyQuaternion(pose.q.clone().invert());
+  const { rig } = arm;
+  const aim = palm.clone().sub(rig.shoulder);
+  if (aim.length() > 0.625 || aim.z < -0.1 || palm.x * rig.side < -0.14) return null;
+  const straight = solveGrip(rig, palm, rig.glove);
+  if (straight) return straight;
+  // Rotate the glove only far enough to stay inside the reach sphere.
+  // This keeps the elbow and wrist continuous near full extension.
+  const forward = rig.pad.clone().normalize().applyQuaternion(rig.glove);
+  const distance = aim.length(),
+    length = rig.pad.length();
+  const armLength = rig.b.position.length() + rig.c.position.length() - 0.0002;
+  const limit = Math.acos(
+    MathUtils.clamp(
+      (distance * distance + length * length - armLength * armLength) / (2 * distance * length),
+      -1,
+      1
+    )
+  );
+  const angle = forward.angleTo(aim);
+  if (angle <= limit) return null;
+  const glove = new Quaternion()
+    .rotateTowards(new Quaternion().setFromUnitVectors(forward, aim.normalize()), angle - limit)
+    .multiply(rig.glove);
+  return solveGrip(rig, palm, glove);
+}
+
 function armClear(contact, arm, sweep) {
   const project = (v) => v.clone().applyQuaternion(contact.q).add(contact.p);
   const elbow = project(arm.elbow),
@@ -148,9 +185,100 @@ function armClear(contact, arm, sweep) {
   return !(sweep(project(arm.shoulder), elbow, 0.101) || sweep(elbow, wrist, 0.078));
 }
 
-export function createHandrails(actor, model, groups) {
+function transferClear(a, b, clear, sweep) {
+  // Between adjacent grips a short restraint stays clipped to the
+  // previous bar. Require a nearby real support at both ends.
+  if (a.point.distanceTo(b.point) > maxGripGap || !clear(a, b, b.passage)) return false;
+  const n = Math.max(2, Math.ceil(a.q.angleTo(b.q) / 0.18), Math.ceil(a.p.distanceTo(b.p) / 0.16));
+  for (let i = 0; i <= n; i++) {
+    const pose = betweenEvaPoses(a, b, i / n);
+    if (!tetherClear(pose, a, b.passage, sweep)) return false;
+  }
+  return true;
+}
+
+export function createHandrails(actor, model, groups, site) {
   const bars = handholds(model, groups);
   const arms = { L: reach(actor, 'L'), R: reach(actor, 'R') };
+  let climbSweep;
+  function planClimb(status, contact, foot, clear, sweep) {
+    climbSweep = sweep;
+    const hatch = status.mode === 'holding';
+    if (!foot || (hatch ? !site : status.mode !== 'on-rail' || !contact)) return null;
+    const initial = { p: status.position.clone(), q: status.quaternion.clone() };
+    const goal = {
+      p: new Vector3().setFromMatrixPosition(foot),
+      q: new Quaternion().setFromRotationMatrix(foot).normalize(),
+      passage: 'foot',
+    };
+    const targets = [],
+      steps = [];
+    for (const rail of bars) {
+      for (const sign of [1, -1]) {
+        const z = rail.normal.clone().negate(),
+          x = rail.tangent.clone().multiplyScalar(sign);
+        const y = z.clone().cross(x);
+        for (const offset of rail.span ? [-rail.span, 0, rail.span] : [0]) {
+          const point = rail.point.clone().addScaledVector(y, rail.edge).addScaledVector(x, offset);
+          for (const arm of Object.values(arms)) {
+            const hold = { ...rail, point, hand: arm.hand };
+            const grip = grasp(arm, goal, point);
+            if (grip && armClear(goal, grip, sweep)) targets.push({ ...hold, ...goal });
+            const q = orientation(x, y, z);
+            steps.push({ ...hold, q, p: point.clone().sub(arm.palm.clone().applyQuaternion(q)) });
+          }
+        }
+      }
+    }
+    if (!targets.length || !clear(goal, goal, 'foot')) return null;
+    // Search from real handholds, including the two supports held in
+    // the hatch. Only the upright withdrawal can use the hatch opening.
+    const queue = [];
+    if (hatch) {
+      const frame = nativeFrameToMetres(model, site.module, site.pose);
+      for (const side of [-1, 1]) {
+        const point = new Vector3(
+          side * (site.type === 'TH' ? 0.666 : 0.55),
+          site.type === 'TH' ? 0.374 : 0.24,
+          0
+        ).applyMatrix4(frame);
+        const source = { ...initial, point, hand: side > 0 ? 'L' : 'R', hatch: true };
+        for (const height of [0.55, 0.72, 0.9]) {
+          const exposed = {
+            ...source,
+            p: new Vector3(0, height, 0).applyMatrix4(frame),
+            passage: 'hatch',
+          };
+          if (transferClear(source, exposed, clear, sweep)) queue.push([source, exposed]);
+        }
+      }
+    } else queue.push([{ ...contact, ...initial }]);
+    const used = new Set();
+    steps.sort(
+      (a, b) =>
+        a.p.distanceTo(goal.p) +
+        0.3 * a.q.angleTo(goal.q) -
+        b.p.distanceTo(goal.p) -
+        0.3 * b.q.angleTo(goal.q)
+    );
+    for (const path of queue) {
+      const here = path.at(-1);
+      // After leaving the throat, take a real exterior grip before
+      // putting feet into the catches.
+      if (!here.hatch)
+        for (const target of targets) {
+          if (transferClear(here, target, clear, sweep)) return [...path, target];
+        }
+      for (const node of steps) {
+        if (used.has(node) || node.point.distanceTo(here.point) > maxGripGap) continue;
+        if (!armClear(node, arms[node.hand], sweep) || !transferClear(here, node, clear, sweep))
+          continue;
+        used.add(node);
+        queue.push([...path, node]);
+      }
+    }
+    return null;
+  }
   const mark = new Group();
   const material = new MeshBasicMaterial({ color: 0x43ffdf, toneMapped: false });
   mark.name = 'EVA_RAIL_TARGET';
@@ -160,6 +288,13 @@ export function createHandrails(actor, model, groups) {
   mark.add(ring, line);
   mark.visible = false;
   actor.metres.add(mark);
+  const tether = new Mesh(
+    new CylinderGeometry(0.007, 0.007, 1, 10),
+    new MeshBasicMaterial({ color: 0xe6903a })
+  );
+  tether.name = 'EVA_CLIMB_TETHER';
+  tether.visible = false;
+  actor.metres.add(tether);
   const saved = new Map();
   const extension = { L: 0, R: 0 };
   let last = null;
@@ -220,6 +355,13 @@ export function createHandrails(actor, model, groups) {
     return null;
   }
   function pose(status, contact, dt = 1 / 60) {
+    tether.visible = !!status.climb;
+    if (status.climb) {
+      mark.visible = false;
+      extension.L = extension.R = 0;
+      climbPose(status);
+      return;
+    }
     const closing = status.mode === 'grabbing',
       held = status.mode === 'on-rail';
     mark.visible = !!contact && (closing || status.mode === 'free');
@@ -242,12 +384,59 @@ export function createHandrails(actor, model, groups) {
       }
     }
   }
+  function climbPose({ position: p, quaternion: q, climb: { from, to, t } }) {
+    const pose = { p, q },
+      belt = climbWaist(pose, from);
+    tether.position.lerpVectors(belt, from.point, 0.5);
+    tether.scale.y = belt.distanceTo(from.point);
+    tether.quaternion.setFromUnitVectors(
+      new Vector3(0, 1, 0),
+      from.point.clone().sub(belt).normalize()
+    );
+    const solve = (arm, point) => {
+      const grip = grasp(arm, pose, point);
+      return grip && armClear(pose, grip, climbSweep) ? grip : null;
+    };
+    const next = solve(arms[to.hand], to.point);
+    const blend = next ? MathUtils.smoothstep(t, 0.35, 0.85) : 0;
+    for (const arm of Object.values(arms)) {
+      // Leave one hand on the restraint between widely spaced holds.
+      // Slide the palm down the line as the bar leaves arm's reach.
+      const holding = from.hand === arm.hand,
+        incoming = to.hand === arm.hand;
+      if (!holding && !incoming) continue;
+      let grip = holding && solve(arm, from.point);
+      if (holding && !grip) {
+        const shoulder = arm.shoulder.clone().applyQuaternion(q).add(p);
+        const line = belt.clone().sub(from.point);
+        const offset = from.point.clone().sub(shoulder);
+        // Intersect the restraint with the shoulder's reach sphere.
+        const dot = offset.dot(line),
+          len = line.lengthSq();
+        const disc = dot * dot - len * (offset.lengthSq() - 0.59 ** 2);
+        if (disc >= 0 && len > 1e-8) {
+          const u = MathUtils.clamp((-dot - Math.sqrt(disc)) / len, 0, 1);
+          grip = solve(arm, from.point.clone().addScaledVector(line, u));
+        }
+      }
+      for (let i = 0; i < arm.bones.length; i++) {
+        const [node] = arm.bones[i];
+        saved.set(node, node.quaternion.clone());
+        if (grip) node.quaternion.slerp(grip.bones[i][1], incoming ? 1 : 1 - blend);
+        if (incoming && next) node.quaternion.slerp(next.bones[i][1], blend);
+      }
+    }
+  }
   return {
     find,
+    planClimb,
     pose,
     restore,
     dispose() {
       restore();
+      tether.removeFromParent();
+      tether.geometry.dispose();
+      tether.material.dispose();
       mark.removeFromParent();
       ring.geometry.dispose();
       line.geometry.dispose();

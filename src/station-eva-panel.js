@@ -21,6 +21,8 @@ const directions = [
 const phases = {
   grabbing: '正在靠近扶手 · 空格中止',
   'on-rail': '已抓住扶手 · 背包停用',
+  climbing: '沿扶手攀爬 · RCS 停用',
+  'ready-foot': '已攀到脚板，等待锁靴。',
   holding: '已抓住舱口扶手。可直接准备上臂，或松手飞行。',
   inside: '位于气闸内',
   exiting: '正在出舱',
@@ -49,6 +51,8 @@ function driveStatus(s) {
   return s.sas ? 'SAS 稳姿 · 平移用空格制动' : '手动姿态';
 }
 const difficulties = {
+  'zenith-required': '大臂须锁在天和天顶，臂端降到舱口上方。请选择「尽量靠近舱口」自动移臂。',
+  'rail-route-unavailable': '找不到连通的扶手路线。可换上臂点或脚板方向，或自行选择飞行。',
   'boarding-obstructed': '站立空间不足。请换安装方向或在工作台移动臂端。',
   'rail-unavailable': '请靠近舱体扶手，等待高亮。',
   ...supportProblems,
@@ -253,7 +257,8 @@ export function installEvaPanel(sim, handlers) {
     return supports.find((v) => v.id === s.supportId);
   }
   function restraintHint(s, support) {
-    if (s.mode === 'on-rail' || s.mode === 'grabbing') return t('松开扶手后可搭载机械臂。');
+    if (s.retracing) return t('保持锁靴，正在沿原路返回下臂点。');
+    if (s.mode === 'climbing') return t('空格暂停或继续。原路退回可撤销这次攀爬。');
     if (s.pairing)
       return t(
         s.pairing.separate
@@ -261,6 +266,15 @@ export function installEvaPanel(sim, handlers) {
           : '大臂先取转接件，再与小臂对接。锁紧后小臂离座。'
       );
     if (s.departing) return t('正在离开脚板。离开后可拆下换臂。');
+    if (s.wingPhase === 'waiting-wing-clearance')
+      return t('正在等待天和太阳翼转动空间，通道清空后机械臂会自动继续。');
+    if (s.wingPhase === 'clearing-solar-wing' || s.wingPhase === 'clearing-work-wings')
+      return t('太阳翼正在转动，为机械臂让出通道。');
+    if (s.wingPhase === 'restoring-solar-wing' || s.wingPhase === 'restoring-work-wings')
+      return t('正在恢复太阳翼的原有角度。');
+    if (s.changingBase) return t('大臂正在换座至天和天顶，锁定前不会安装脚板。');
+    if (s.armMoving && s.zenithLocked) return t('天顶基座已锁定，正在降低臂端至上臂点。');
+    if (s.armMoving && s.climbTransfer) return t('机械臂正在移向上臂点，请等臂端停稳。');
     if (s.clearingCrew) return t('正在调整臂端，给航天员留出空间。');
     if (s.armMoving) return t('机械臂正在移向上臂点，请等臂端停稳。');
     if (s.installing) return t('正在安装脚限位器。');
@@ -270,6 +284,14 @@ export function installEvaPanel(sim, handlers) {
     if (s.footInstalled && Number.isFinite(s.footDistance))
       return t('距脚限位器 {distance} m。', { distance: s.footDistance.toFixed(2) });
     if (s.footAvailable) {
+      if (support?.kind === 'TH' && !s.zenithLocked && !s.footInstalled)
+        return t(
+          s.pickup === 'current'
+            ? difficulties['zenith-required']
+            : '大臂会先移至天和天顶，再降到上臂点。也可在出舱前移臂。'
+        );
+      if (s.mode === 'inside' && s.zenithLocked)
+        return t('天顶基座已锁定。出舱后可选「沿扶手上臂」。');
       if (s.mode === 'inside' && !s.pair) return t('使用时安装在空闲臂端，进舱后拆除。');
       if (s.mode === 'inside')
         return t(
@@ -277,6 +299,8 @@ export function installEvaPanel(sim, handlers) {
             ? '① 双臂已连接。出舱后在小臂自由端安装脚板。'
             : '① 可直接乘单臂。需要组合臂时，先连接双臂再出舱。'
         );
+      if (s.mode === 'holding' || s.mode === 'on-rail')
+        return t('沿扶手上臂会先移臂、装脚板。路线不通时保持抓握，不启用 RCS。');
       return t('② 选臂后等臂端到位、脚板装好，再接近并锁靴。');
     }
     if (s.supports?.some((v) => v.reason === 'arm-busy'))
@@ -322,7 +346,7 @@ export function installEvaPanel(sim, handlers) {
       force = true;
       focusScene();
     }
-    const owner = s.mode + '/' + !!s.departing + '/' + !!s.rcs;
+    const owner = s.mode + '/' + !!s.departing + '/' + !!s.rcs + '/' + !!s.retracing;
     if (owner !== lastMode) {
       force = true;
       notice = '';
@@ -351,8 +375,8 @@ export function installEvaPanel(sim, handlers) {
     const riding = mounted && (s.canRide ?? s.armReady);
     el.evaHatch.disabled = !cabin || !!s.armMoving || !!s.pairing;
     el.evaExit.hidden = !s.canExit;
-    el.evaExit.disabled = !el.evaHatch.value || !!s.loading || !!s.pairing;
-    el.evaEnter.hidden = cabin;
+    el.evaExit.disabled = !el.evaHatch.value || !!s.loading || !!s.pairing || !!s.changingBase;
+    el.evaEnter.hidden = cabin || mounted || ['climbing', 'ready-foot'].includes(s.mode);
     el.evaEnter.disabled = !s.canEnter;
     el.evaLamp.hidden = cabin;
     el.evaLamp.setAttribute('aria-pressed', String(s.lit));
@@ -369,12 +393,31 @@ export function installEvaPanel(sim, handlers) {
           ? t('抓住扶手 · F') + ' · ' + s.rail.distance.toFixed(1) + ' m'
           : t('靠近扶手后按 F 抓握')
     );
-    el.evaDoor.hidden = !(free || mounted || attached);
+    el.evaDoor.hidden = s.retracing || !(free || mounted || attached);
     put(el.evaDoor, t(s.shut ? '打开舱门' : '关闭舱门'));
-    el.evaHome.hidden = cabin;
+    const climbing = s.mode === 'climbing',
+      poised = s.mode === 'ready-foot';
+    el.evaClimbHome.hidden = (!mounted && !poised) || s.retracing;
+    el.evaClimbPause.hidden = !climbing && !s.retracing;
+    put(el.evaClimbPause, t(s.retracing ? '停止送返' : s.climbPaused ? '继续攀爬' : '暂停攀爬'));
+    el.evaClimbBack.hidden = !(climbing || poised) || s.climbRetreat;
+    el.evaHome.hidden = cabin || climbing || poised || s.retracing;
+    put(el.evaHome, t(mounted ? '飞回舱口 · RCS' : '自动回舱'));
+    el.evaHome.removeAttribute('aria-keyshortcuts');
+    el.evaClimbHome.removeAttribute('aria-keyshortcuts');
+    (poised || (mounted && s.climbTransfer) ? el.evaClimbHome : el.evaHome).setAttribute(
+      'aria-keyshortcuts',
+      'Home'
+    );
     el.evaHome.disabled = s.mode === 'entering' || s.mode === 'returning';
     el.evaInstrument.hidden =
-      cabin || s.mode === 'holding' || s.mode === 'exiting' || s.mode === 'entering';
+      cabin ||
+      climbing ||
+      poised ||
+      s.retracing ||
+      s.mode === 'holding' ||
+      s.mode === 'exiting' ||
+      s.mode === 'entering';
     panel.toggleAttribute('data-pilot', !el.evaInstrument.hidden);
     if (
       !folded &&
@@ -395,6 +438,8 @@ export function installEvaPanel(sim, handlers) {
     const canBoard = free || attached || s.mode === 'holding';
     el.evaFoot.hidden = s.mode === 'exiting' || s.mode === 'entering';
     el.evaPreparation.hidden = !cabin;
+    el.evaStage.hidden = !cabin || support?.kind !== 'TH' || s.zenithLocked || !!s.pairing;
+    el.evaStage.disabled = !s.canSelectSupport || !s.footAvailable;
     el.evaPair.hidden = !!s.pairing || !s.pair;
     el.evaPair.disabled = !s.canSelectSupport;
     put(el.evaPair, t(s.pair?.separate ? '分离双臂' : '连接双臂'));
@@ -405,12 +450,18 @@ export function installEvaPanel(sim, handlers) {
     el.evaFootActions.hidden = cabin;
     el.evaInstall.hidden = !!s.footInstalled || !!s.installing || mounted;
     el.evaInstall.disabled = !canBoard || !s.footAvailable;
-    el.evaApproach.hidden = mounted || s.canLock;
+    const gripping = attached || s.mode === 'holding';
+    el.evaClimb.hidden = !gripping;
+    el.evaClimb.disabled = !s.canApproach || !!s.installing;
+    el.evaLetGo.disabled = !!s.installing && s.climbTransfer;
+    if (attached && s.installing && s.climbTransfer) el.evaGrab.disabled = true;
+    el.evaApproach.classList.toggle('eva-primary', !gripping);
+    el.evaApproach.hidden = mounted || climbing || s.canLock;
     el.evaApproach.disabled = !canBoard || !(s.canApproach ?? s.footAvailable) || !!s.installing;
-    put(el.evaApproach, t(s.footInstalled ? '接近脚限位器' : '移臂、安装并接近'));
+    put(el.evaApproach, t(s.footInstalled ? '接近脚限位器' : '移臂、安装并接近') + ' · RCS');
     el.evaLock.hidden = !s.footInstalled || mounted;
-    el.evaLock.disabled = !free || !s.canLock;
-    el.evaRelease.hidden = !mounted;
+    el.evaLock.disabled = !(free || poised) || !s.canLock;
+    el.evaRelease.hidden = !mounted || s.retracing;
     el.evaRemove.hidden = !s.canRemoveFoot;
     put(el.evaFootHint, restraintHint(s, support));
     put(el.evaPilotHint, t('H/N 前后，J/L 左右，I/K 下上。W/S、A/D、Q/E 控制俯仰、偏航和滚转。'));
@@ -425,13 +476,28 @@ export function installEvaPanel(sim, handlers) {
     let status = s.pairing
       ? reasonText(s.pairing.paused ? 'paused' : s.pairing.phase) || '双臂组合'
       : phases[s.mode] || '舱外作业';
+    if (climbing)
+      status = s.climbPaused
+        ? '攀爬已暂停'
+        : s.climbRetreat
+          ? '原路退回'
+          : s.climbHome
+            ? '正沿扶手攀回舱口'
+            : phases.climbing;
+    if (s.retracing) status = '保持锁靴，正在沿原路返回下臂点。';
     if (why)
       status =
-        (why === 'obstructed' && riding
-          ? '已停止以避免碰撞。请反向移动或调整姿态。'
-          : difficulties[why]) ||
+        (why === 'route-obstructed' && climbing
+          ? '攀爬路线受阻。保持抓握，重试或原路退回。'
+          : why === 'obstructed' && riding
+            ? '已停止以避免碰撞。请反向移动或调整姿态。'
+            : difficulties[why]) ||
         (typeof why === 'string' && /[\u3400-\u9fff]/.test(why) ? why : reasonText(why));
-    put(el.evaStatus, t(status, { degrees: Math.ceil(s.pairing?.degrees || 0) }));
+    put(
+      el.evaStatus,
+      t(status, { degrees: Math.ceil(s.pairing?.degrees || 0) }) +
+        (climbing && !why ? ' · ' + Math.round(100 * s.climbProgress) + '%' : '')
+    );
     el.evaStatus.toggleAttribute('data-error', !!why);
     drive(s);
   }
@@ -500,7 +566,10 @@ export function installEvaPanel(sim, handlers) {
     evaLamp: 'toggle-lamp',
     evaLetGo: 'release-rail',
     evaEnter: 'enter',
-    evaHome: 'return',
+    evaStage: 'stage-zenith',
+    evaClimbHome: 'climb-home',
+    evaClimb: 'climb-foot',
+    evaClimbBack: 'retreat-climb',
     evaInstall: 'install-foot',
     evaApproach: 'approach-foot',
     evaLock: 'dock-foot',
@@ -515,6 +584,8 @@ export function installEvaPanel(sim, handlers) {
     evaPadBrake: 'brake',
   }))
     el[id].onclick = () => command(action);
+  el.evaHome.onclick = () => command(snapshot().mode === 'on-foot' ? 'fly-home' : 'return');
+  el.evaClimbPause.onclick = () => command(snapshot().climbPaused ? 'resume-climb' : 'brake');
   el.evaHatch.onchange = () => {
     handlers.selectHatch(el.evaHatch.value);
     notice = '';
@@ -629,7 +700,7 @@ export function installEvaPanel(sim, handlers) {
         return;
       }
       if (e.code === 'Home') {
-        if (!e.repeat && !el.evaHome.hidden && !el.evaHome.disabled) command('return');
+        if (!e.repeat && s.mode !== 'inside' && !el.evaHome.disabled) command('return');
         return;
       }
       if (e.code === 'Slash') {
@@ -646,7 +717,8 @@ export function installEvaPanel(sim, handlers) {
         held.add(e.code);
         if (e.code === 'Space') {
           neutral();
-          if (s.mode === 'holding' || s.mode === 'on-rail') command('release-rail');
+          if (s.mode === 'climbing' || s.retracing) el.evaClimbPause.click();
+          else if (s.mode === 'holding' || s.mode === 'on-rail') command('release-rail');
           else if (s.pairing) command('pause-pair');
           else if (!el.evaBrake.disabled) command('brake');
           return;

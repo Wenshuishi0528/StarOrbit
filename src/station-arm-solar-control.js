@@ -38,6 +38,14 @@ export function createArmSolarControl(drive, arms, armCore, workAngle) {
     return motor(core, side, degrees);
   }
   function remember(job) {
+    // Deployment (including EVA presentation) and assisted capture have
+    // already swept their paths in the live geometry. An arm already on
+    // the zenith socket also plans from there, without retracing the walk.
+    // Keep the old corridor for that return walk, not these local motions.
+    // A resumed job still has its own explicit wingCorridor.
+    const local =
+      ['deploy', 'capture', 'release', 'step'].includes(job.verb) ||
+      (job.verb === 'zenith' && !job.steps.length);
     const cores = new Set(
       [job.owner, ...job.steps.map((s) => s.arm)]
         .map((id) => arms.get(id))
@@ -52,7 +60,7 @@ export function createArmSolarControl(drive, arms, armCore, workAngle) {
         const saved = job.wingCorridor?.[core]?.[side];
         corridor[core][side] = valid(saved)
           ? saved
-          : (workAngle(core, side) ?? drive.read(core, side));
+          : ((local ? undefined : workAngle(core, side)) ?? drive.read(core, side));
       }
     }
     job.wingCorridor = corridor;

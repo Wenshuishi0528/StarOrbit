@@ -70,7 +70,8 @@ export function hatchGrip(actor, type, frame) {
     height,
     restore,
     pose(status) {
-      if (!['exiting', 'holding', 'entering'].includes(status.mode)) return;
+      if (!['exiting', 'holding', 'entering'].includes(status.mode) && !status.climb?.to.hatch)
+        return;
       const dy = status.position.clone().applyMatrix4(inverse).y - height;
       const weight = 1 - MathUtils.smoothstep(Math.abs(dy), 0, 0.19);
       if (!weight) return;

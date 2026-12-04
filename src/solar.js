@@ -42,7 +42,7 @@ export class SolarTracker {
       const bucket = { box: new THREE.Box3(), fixed: new THREE.Box3(), records: [], moving: [] };
       this.occluders[id] = bucket;
       g.traverse((o) => {
-        if (o.isMesh) {
+        if (o.isMesh && !o.userData.solarDisplay) {
           this.meshes.push(o);
           o.castShadow = true;
           o.receiveShadow = true;
@@ -63,7 +63,7 @@ export class SolarTracker {
           triangles = [];
         let area = 0;
         root.traverse((mesh) => {
-          if (!mesh.isMesh) return;
+          if (!mesh.isMesh || mesh.userData.solarDisplay) return;
           const geo = mesh.geometry,
             pos = geo.attributes.position,
             idx = geo.index,
