@@ -2,7 +2,8 @@
   cursor: pointer;
   font-weight: 600;
 }
-body.station-eva-active :is(#telemetry, #orbitMinimap, #eventTimeline, .toolbar, .caption) {
+body.station-eva-active
+  :is(#telemetry, #orbitMinimap, #eventTimeline, #attitudeNavballPanel, .toolbar, .caption) {
   display: none !important;
 }
 #stationOutsideOps .outside-actions {
@@ -22,12 +23,12 @@ body.station-eva-active :is(#telemetry, #orbitMinimap, #eventTimeline, .toolbar,
   z-index: 9;
   top: 90px;
   right: 12px;
-  width: min(285px, calc(100vw - 24px));
+  width: min(308px, calc(100vw - 24px));
   max-height: calc(100dvh - 110px);
   overflow: auto;
   scrollbar-width: thin;
   padding: 11px;
-  background: rgb(16 31 41 / 96%);
+  background: #101f29;
   border: 1px solid var(--eva-line);
   border-radius: 9px;
   color: #e8f2f2;
@@ -87,8 +88,106 @@ body.station-eva-active :is(#telemetry, #orbitMinimap, #eventTimeline, .toolbar,
 }
 #evaControls {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-top: 8px;
+}
+#evaInstrument {
+  background: #0a1923;
+  border: 1px solid #314b57;
+  border-radius: 8px;
+  padding: 6px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.eva-flight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(76px, 36%);
+  align-items: center;
+}
+#evaBall {
+  width: 100%;
+  aspect-ratio: 1;
+  height: auto;
+}
+.eva-switches {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+#stationEvaPanel .eva-switches button[aria-pressed='true']:enabled {
+  color: #adf2dc;
+  border-color: #75d7bd;
+  background: #214c45;
+}
+#stationEvaPanel .eva-switches button[aria-pressed]::before {
+  content: '';
+  display: inline-block;
+  margin-right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  vertical-align: 1px;
+}
+#stationEvaPanel .eva-switches button[aria-pressed='true']::before {
+  background: currentColor;
+}
+#stationEvaPanel #evaSas[data-standby]:enabled {
+  border-color: #edc787;
+  background: #513d23;
+  color: #edc787;
+}
+.eva-legend {
+  display: flex;
+  justify-content: space-evenly;
+  flex-wrap: wrap;
+}
+.eva-legend span:nth-child(2) {
+  color: #c9ed79;
+}
+#evaTarget {
+  color: #eeb4ef;
+}
+#stationEvaPanel #evaControlState {
+  color: #adf2dc;
+  margin-top: 3px;
+}
+#stationEvaPanel button,
+#stationEvaPanel p {
+  overflow-wrap: anywhere;
+}
+#stationEvaPanel .eva-readings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+#stationEvaPanel .eva-readings output {
+  white-space: nowrap;
+}
+#stationEvaPanel #evaPad {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#evaPad button {
+  align-items: center;
+  flex-direction: column-reverse;
+}
+#evaPad kbd {
+  font-weight: 700;
+  color: #94dfca;
+}
+@media (max-width: 300px) {
+  #stationEvaPanel #evaPad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #stationEvaPanel .eva-field {
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+  #stationEvaPanel .eva-field[hidden] {
+    display: none !important;
+  }
 }
 #stationEvaPanel .eva-field {
   display: grid;
@@ -175,7 +274,7 @@ body.station-eva-active :is(#telemetry, #orbitMinimap, #eventTimeline, .toolbar,
 body.immersive #stationEvaPanel {
   top: 12px;
 }
-@media (min-width: 761px) and (max-width: 1200px) {
+@media (min-width: 761px) {
   body.station-eva-active:not(.immersive):not(.photo-mode) #stationEvaPanel:not([data-folded]) {
     inset: 96px auto 20px 16px;
     width: 306px;
@@ -186,7 +285,7 @@ body.immersive #stationEvaPanel {
     display: none;
   }
 }
-@media (max-width: 740px) and (orientation: portrait) {
+@media (max-width: 760px) and (orientation: portrait) {
   #stationEvaPanel,
   body.immersive #stationEvaPanel {
     top: auto;
@@ -199,5 +298,73 @@ body.immersive #stationEvaPanel {
   #stationEvaPanel[data-folded] {
     left: auto;
     min-width: 145px;
+  }
+}
+#evaTabs,
+#evaPadBrake {
+  display: none;
+}
+#stationEvaPanel[data-pilot] label:has(#evaHatch) {
+  display: none !important;
+}
+@media (max-width: 760px), (max-height: 520px) {
+  #stationEvaPanel[data-pilot] {
+    padding: 6px 8px;
+  }
+  #stationEvaPanel[data-pilot] #evaControls {
+    padding-top: 3px;
+    gap: 5px;
+  }
+  #stationEvaPanel[data-pilot] #evaTabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 3px;
+    position: sticky;
+    top: -6px;
+    background: #101f29;
+    z-index: 1;
+  }
+  #evaTabs button {
+    padding-inline: 3px;
+  }
+  #evaTabs button[aria-pressed='true'] {
+    background: #214c45;
+    color: #adf2dc;
+    border-color: #75d7bd;
+  }
+  #stationEvaPanel[data-pilot]:not([data-page='flight']) #evaInstrument,
+  #stationEvaPanel[data-pilot]:not([data-page='arm']) #evaFoot,
+  #stationEvaPanel[data-pilot]:not([data-page='pad']) #evaKeys,
+  #stationEvaPanel[data-pilot] :is(#evaFoot, #evaKeys)[open] summary,
+  #stationEvaPanel[data-pilot] #evaPilotHint {
+    display: none;
+  }
+  #stationEvaPanel[data-pilot] #evaDoorActions {
+    order: 1;
+  }
+  #stationEvaPanel[data-pilot] #evaEnd {
+    order: 2;
+  }
+  #evaInstrument {
+    padding: 3px;
+  }
+  .eva-flight {
+    grid-template-columns: minmax(0, 130px) minmax(76px, 1fr);
+  }
+  .eva-switches {
+    gap: 3px;
+  }
+  #stationEvaPanel[data-pilot] #evaPadBrake {
+    display: block;
+    width: 100%;
+  }
+}
+@media (min-width: 350px) and (max-width: 760px) {
+  #stationEvaPanel[data-pilot] #evaPad {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  #stationEvaPanel[data-pilot] #evaPad button {
+    padding-inline: 2px;
+    min-height: 44px;
   }
 }

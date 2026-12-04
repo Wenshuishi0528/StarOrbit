@@ -6,14 +6,23 @@ import { spacecraftAttitude } from '../src/spacecraft-attitude.js';
 import { snapshotFromState } from '../src/orbit.js';
 
 const bundle = await build({
-  entryPoints: ['src/attitude-navball.js'],
+  stdin: {
+    contents:
+      "export * from './src/attitude-navball.js'; export * from './src/station-eva-instruments.js';",
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   write: false,
   format: 'esm',
   platform: 'node',
   logLevel: 'silent',
 });
-const { deriveObservationNavball, observationNavballMarkers, NAVBALL_MODE_SYMBOLS } = await import(
+const {
+  deriveObservationNavball,
+  observationNavballMarkers,
+  NAVBALL_MODE_SYMBOLS,
+  evaInstruments,
+} = await import(
   'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64')
 );
 const near = (a, b, epsilon = 1e-8) => assert(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
@@ -21,6 +30,29 @@ const vectorNear = (a, b) => a.forEach((v, i) => near(v, b[i]));
 const identity = [0, 0, 0, 1],
   time = Date.UTC(2026, 10, 6);
 const raw = snapshotFromState({ position: [6778, 0, 0], velocity: [0, 7.1, 2.7] }, time);
+
+// At the Tianhe hatch a helmet faces +Y with +Z up. Eye motion cannot
+// change instrument truth. A forward burn and a target ahead must agree.
+for (const q of [
+  new Quaternion(),
+  new Quaternion().setFromAxisAngle(new Vector3(1, 2, 3).normalize(), 1.6),
+]) {
+  const forward = new Vector3(0, 0, 1).applyQuaternion(q);
+  const s = {
+    quaternion: q.toArray(),
+    velocity: forward.toArray(),
+    angularVelocity: [0, 0, 0.2],
+    hatchVector: forward.toArray(),
+    footVector: forward.clone().negate().toArray(),
+  };
+  const { nav } = evaInstruments(s);
+  vectorNear(nav.forward, forward.toArray());
+  vectorNear(nav.right, new Vector3(-1, 0, 0).applyQuaternion(q).toArray());
+  vectorNear(nav.velocityBody, [1, 0, 0]);
+  vectorNear(nav.targetBody, [1, 0, 0]);
+  vectorNear(evaInstruments({ ...s, targetFoot: true }).nav.targetBody, [-1, 0, 0]);
+  near(Math.hypot(...nav.angularRate), (0.2 * 180) / Math.PI);
+}
 
 // Station front +X and top +Z should read level and along-track in a pure
 // orbital frame; the observation camera is deliberately not an input.

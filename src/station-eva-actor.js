@@ -8,12 +8,11 @@ import {
   MathUtils,
   Matrix4,
   Mesh,
-  Quaternion,
   Shape,
   Vector2,
-  Vector3,
 } from 'three';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
+import { dressEvaSuit } from './station-eva-suit.js';
 
 // Figure 9 distinguishes the working face of the foot restraint from the
 // mounting point on the side of the arm's terminal housing. Model units here
@@ -90,14 +89,11 @@ export function createEvaActor(gltf, model) {
   metres.name = 'StationEvaCrew';
   metres.userData.evaRuntime = true;
   metres.scale.setScalar(VIEW_UNITS_PER_METRE);
-  model.add(metres);
   metres.add(suit);
+  const equipment = dressEvaSuit(suit);
   const mixer = new AnimationMixer(suit),
     actions = new Map(gltf.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
-  const packs = ['L', 'R'].map((side) => suit.getObjectByName('EVA_PACK_' + side));
-  const localY = new Vector3(0, 1, 0);
-  const folded = packs.map((p) => p.quaternion.clone());
-  const twist = new Quaternion();
+  model.add(metres);
   let clipName = '',
     installed = false;
   function motionClip(name) {
@@ -109,7 +105,8 @@ export function createEvaActor(gltf, model) {
     if (name === 'EVA_Ingress' || name === 'EVA_Exit') {
       next.loop = LoopOnce;
       next.clampWhenFinished = true;
-    }
+      next.timeScale = 0.25;
+    } else next.timeScale = 0.38;
     next.play();
     if (prev) next.crossFadeFrom(prev, 0.18, false);
     clipName = name;
@@ -123,15 +120,12 @@ export function createEvaActor(gltf, model) {
         ? 'EVA_Exit'
         : s.mode === 'entering'
           ? 'EVA_Ingress'
-          : s.mode === 'on-foot'
+          : s.mode === 'on-foot' || s.lockReady || s.departing
             ? 'EVA_Stand'
             : 'EVA_Float';
     motionClip(clip);
     mixer.update(dt);
-    for (let i = 0; i < packs.length; i++)
-      packs[i].quaternion
-        .copy(folded[i])
-        .multiply(twist.setFromAxisAngle(localY, ((i ? 1 : -1) * s.backpack * 68 * Math.PI) / 180));
+    equipment.update(s);
   }
   function placeRestraint(tip, progress, kind = 'TH') {
     if (!tip) {
@@ -174,6 +168,7 @@ export function createEvaActor(gltf, model) {
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(suit);
+      equipment.dispose();
       if (smallShoe) for (const part of smallShoe.children) part.geometry.dispose();
       metres.removeFromParent();
     },

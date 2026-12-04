@@ -6,7 +6,13 @@ import {
   zeroAngles,
   angleDistance,
 } from './station-arm-kinematics.js';
-import { reachFrame, armPath, withdraw, capturePath } from './station-arm-path.js';
+import {
+  ARM_SWEEP_DEGREES,
+  reachFrame,
+  armPath,
+  withdraw,
+  capturePath,
+} from './station-arm-path.js';
 import { combinedKinematics, pairedSweep, pairRoute } from './station-arm-pair.js';
 import { bindTianheTerminal, terminalPhases } from './station-arm-terminal.js';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
@@ -27,6 +33,15 @@ const regularPose = (q) => Array.isArray(q) && q.length === 7 && q.every(Number.
 const okay = () => ({ ok: true, reason: null, blocker: null });
 const fail = (reason, blocker = null) => ({ ok: false, reason, blocker });
 const position = (m) => new Vector3().setFromMatrixPosition(m);
+// The boot frame faces +Z with -X to the rider's right. Express it in the
+// wrist pilot's optical convention, keeping the pivot between the two soles.
+const helmetAxes = new Matrix4().makeRotationY(Math.PI);
+function riderFrame(offset) {
+  return offset
+    .clone()
+    .setPosition(position(offset).multiplyScalar(VIEW_UNITS_PER_METRE))
+    .multiply(helmetAxes);
+}
 const world = (o) => {
   o.updateWorldMatrix(true, false);
   return o.matrixWorld;
@@ -1112,14 +1127,16 @@ export function createStationArmOperations({
     const anchor = find(large ? large.base : a.base);
     if (!anchor) return { ...fail('support-removed'), ...who };
     const support = world(anchor.object),
-      optics = relativeFrame(target.tip, target.wrist);
+      pilot = options.bootOffset
+        ? riderFrame(options.bootOffset)
+        : relativeFrame(target.tip, target.wrist);
     const chain = large ? combinedKinematics(large, a, c, support) : null;
     const forward = (q) => {
-      if (chain) return chain.forward(q).multiply(optics);
+      if (chain) return chain.forward(q).multiply(pilot);
       return a.kin
         .mobileWorld(q, support, a.supportEnd)
         .multiply(a.supportEnd === 'shoulder' ? a.kin.forward(q) : a.kin.base)
-        .multiply(optics);
+        .multiply(pilot);
     };
     const start = large ? [...large.task.angles, ...a.task.angles] : a.task.angles;
     let fullPose = (q) => q,
@@ -1157,7 +1174,7 @@ export function createStationArmOperations({
     );
     if (!step.moved) return { ...(step.reason ? fail(step.reason) : okay()), ...who };
     const goal = fullPose(step.angles);
-    const targetTip = forward(goal).multiply(optics.clone().invert());
+    const targetTip = forward(goal).multiply(pilot.clone().invert());
     const before =
       options.capture === true ? captureProbe(id, options.targetId, options.captureDegrees) : null;
     const stop = endStop(a, world(target.tip), targetTip);
@@ -1169,11 +1186,28 @@ export function createStationArmOperations({
         return { ...capture(id, before.targetId, options.captureDegrees), ...who };
     }
     if (stop) return { ...fail('obstructed', stop), ...who };
-    const payloadHit = options.payloadObstruction?.(world(target.tip), targetTip);
-    if (payloadHit) return { ...fail('obstructed', payloadHit), ...who };
+    // Test the rider against the actual candidate links before committing.
+    // Include intermediate poses on longer steps and the chord the EVA body
+    // will follow from its last rendered pose. A blocked rider step is atomic.
+    const initialTip = options.payloadObstruction && world(target.tip).clone();
+    const checkRider =
+      initialTip &&
+      ((k, n) => {
+        if (k !== n && k % 4 !== 0) return null;
+        return options.payloadObstruction(initialTip, world(target.tip));
+      });
     let hit = null;
-    if (large) hit = pairedSweep(large, a, start, goal, true);
-    else if (!a.task.move(goal)) hit = a.task.blockedMesh;
+    if (large)
+      hit = pairedSweep(
+        large,
+        a,
+        start,
+        goal,
+        true,
+        checkRider ? ARM_SWEEP_DEGREES : undefined,
+        checkRider
+      );
+    else if (!a.task.move(goal, checkRider)) hit = a.task.blockedMesh;
     const reached = large ? [...large.task.angles, ...a.task.angles] : a.task.angles;
     who.moved = angleDistance(start, reached) > 1e-6;
     if (large && who.moved) {
@@ -2814,9 +2848,14 @@ export function createStationArmOperations({
       const end = evaEnd(id);
       if (!end?.ready)
         return { ...fail(end ? end.reason || 'needs-deploy' : 'no-arm'), moved: false };
-      // A restraint occupies the working end. Keep its real sweep and drive
-      // the entire connected chain without snapping the rider onto a worksite.
-      return jogTool(end.id, axes, dt, { ...options, driveGroup: 'both', capture: false });
+      // A restraint occupies the working end. Suppress site capture and
+      // keep the pilot frame at the rider even when only one member moves.
+      return jogTool(end.id, axes, dt, {
+        ...options,
+        driveGroup: options.group || 'both',
+        referenceBasis: undefined,
+        capture: false,
+      });
     },
     capture,
     captureProbe,

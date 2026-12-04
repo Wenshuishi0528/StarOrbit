@@ -80,6 +80,19 @@ function safeStopSolver() {
     servoStep(forward, joint, [1], { right: -1 }, 0.08).moved,
     'A joint on its stop can back away'
   );
+  const weak = (q) => forward([0.0004 * q[0]]),
+    slow = servoStep(weak, [{ min: -90, max: 90 }], [0], { right: 1 }, 0.08);
+  assert(slow.moved && slow.angles[0] > 0 && slow.angles[0] <= 35 * 0.08);
+  const oblique = (q) => {
+    const m = forward(q);
+    m.elements[13] = m.elements[12] * 0.2;
+    return m;
+  };
+  assert.equal(
+    servoStep(oblique, joint, [0], { right: 1 }, 0.08).reason,
+    'singular-pose',
+    'An unreachable axis must not drift sideways'
+  );
 }
 function verifyLimitedWentianDrive(world, wt) {
   for (const [axis, sign, count] of [

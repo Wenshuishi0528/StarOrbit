@@ -895,7 +895,10 @@ async function boot() {
     installHelpExamples(sim);
     installHelp(music);
     installVisitorCounter();
-    if (!startupRoute) sim.worldExplorer.open('solar');
+    if (!startupRoute) {
+      if (!sim.capabilities.assembly) await sim.missions.switchTo('tiangong');
+      if (sim.view !== 'follow') sim.setView('follow');
+    }
   } catch (e) {
     console.error(e);
     $('loading').querySelector('.spinner').style.display = 'none';

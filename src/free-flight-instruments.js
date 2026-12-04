@@ -123,7 +123,7 @@ const reasonNames = {
   departure: '退离时反向接触接口',
 };
 
-export function createFlightNavball(canvas) {
+export function createFlightNavball(canvas, axes = ['T', 'N', 'R']) {
   const ctx = canvas.getContext('2d'),
     raster = document.createElement('canvas');
   const size = 184;
@@ -209,12 +209,12 @@ export function createFlightNavball(canvas) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const [label, direction] of [
-      ['T+', [1, 0, 0]],
-      ['T−', [-1, 0, 0]],
-      ['N+', [0, 1, 0]],
-      ['N−', [0, -1, 0]],
-      ['R+', [0, 0, 1]],
-      ['R−', [0, 0, -1]],
+      [axes[0] + '+', [1, 0, 0]],
+      [axes[0] + '−', [-1, 0, 0]],
+      [axes[1] + '+', [0, 1, 0]],
+      [axes[1] + '−', [0, -1, 0]],
+      [axes[2] + '+', [0, 0, 1]],
+      [axes[2] + '−', [0, 0, -1]],
     ]) {
       const p = project(direction);
       if (p.front) {

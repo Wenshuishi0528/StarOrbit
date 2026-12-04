@@ -38,9 +38,11 @@ export async function inspectEva(page, captures) {
     .evaluateAll((all) => all.map((n) => ({ id: n.value, label: n.textContent })));
   check(
     available.find((v) => v.id === 'TH_WENTIAN') &&
-      (await by('evaHatch').inputValue()) === 'TH_WENTIAN',
-    'Default Wentian airlock missing'
+      (await by('evaHatch').inputValue()) === 'TH' &&
+      (await by('evaSupport').inputValue()) === 'TH',
+    'Default Tianhe hatch and large arm missing'
   );
+  await by('evaHatch').selectOption('TH_WENTIAN');
   const ships = available.filter((h) => h.label.includes('神舟'));
   check(
     ships.length === 2 && ships[0].label !== ships[1].label,
@@ -59,6 +61,7 @@ export async function inspectEva(page, captures) {
   await by('evaSupport').selectOption('TH');
   await expand('evaFoot', false);
   await by('evaExit').click();
+  await by('evaLetGo').click({ timeout: 120000 });
   await mode('free');
   await by('evaCollapse').click();
   check(await by('evaControls').isHidden(), 'Minimize controls');
@@ -76,8 +79,18 @@ export async function inspectEva(page, captures) {
   await by('evaKeys').locator('summary').click();
   check((await page.locator('[data-eva-drive]').count()) === 12, 'Incomplete touch controls');
   await by('evaKeys').locator('summary').click();
+  check(await by('evaBall').isVisible(), 'Missing EVA navball');
+  check((await by('evaSas').getAttribute('aria-pressed')) === 'true', 'SAS should start enabled');
+  await by('stage').focus();
+  await page.keyboard.press('KeyT');
+  check((await by('evaSas').getAttribute('aria-pressed')) === 'false', 'T did not release SAS');
+  await by('evaSas').click();
   await by('evaPack').click();
   await wait(() => document.querySelector('#evaPack').getAttribute('aria-pressed') === 'false');
+  check(
+    await by('evaSas').evaluate((el) => el.hasAttribute('data-standby')),
+    'SAS cannot fire with RCS off'
+  );
   await by('evaPack').click();
   await wait(() => document.querySelector('#evaPack').getAttribute('aria-pressed') === 'true');
   await by('evaView').selectOption('helmet');
@@ -100,9 +113,27 @@ export async function inspectEva(page, captures) {
     if (captures) await page.screenshot({ path: captures + '/' + photo });
     await expand('evaKeys', true);
     check(
-      (await page.locator('[data-eva-drive]:visible').count()) === 6,
+      (await page.locator('[data-eva-drive]:visible').count()) === 12,
       'Riding controls did not switch to the arm'
     );
+    check(
+      (await by('evaPack').isDisabled()) && (await by('evaSas').isDisabled()),
+      'The boots own attitude control while riding'
+    );
+    const oldQ = await page.evaluate(() => viewer.sim.eva.read().quaternion);
+    await by('stage').focus();
+    await page.keyboard.down('KeyE');
+    try {
+      await wait((q) => {
+        const now = viewer.sim.eva.read();
+        return (
+          now.canRide &&
+          Math.abs(now.quaternion.reduce((sum, v, i) => sum + v * q[i], 0)) < 0.999999
+        );
+      }, oldQ);
+    } finally {
+      await page.keyboard.up('KeyE');
+    }
     const previous = await page.evaluate(
       ({ id, kind }) => {
         const localMetres = viewer.sim.api.model.getObjectByName('StationEvaCrew');
@@ -161,6 +192,7 @@ export async function inspectEva(page, captures) {
   const largeRide = await rideSelectedArm('TH', 'TH', 'station-eva-arm-ride.png');
   await by('evaSupport').selectOption('TH_WENTIAN');
   await by('evaExit').click();
+  await by('evaLetGo').click({ timeout: 120000 });
   await mode('free');
   const smallRide = await rideSelectedArm('TH_WENTIAN', 'WT', 'station-eva-small-arm-ride.png');
   for (const ship of ships) {
@@ -170,6 +202,7 @@ export async function inspectEva(page, captures) {
       'Shenzhou hatch did not prefer the Tianhe large arm'
     );
     await by('evaExit').click();
+    await by('evaLetGo').click({ timeout: 120000 });
     await mode('free');
     check((await by('evaHatch').inputValue()) === ship.id, 'Wrong Shenzhou hull');
     if (captures && ship === ships[0])
@@ -180,6 +213,7 @@ export async function inspectEva(page, captures) {
   }
   await by('evaHatch').selectOption('TH');
   await by('evaExit').click();
+  await by('evaLetGo').click({ timeout: 120000 });
   await mode('free');
   await by('evaEnd').click();
   await panel.waitFor({ state: 'hidden', timeout: 240000 });
@@ -235,6 +269,7 @@ export async function inspectCompactEva(page, captures) {
     layout.push({ viewportWidth: width, foldedWidth: box.width, ...metrics });
     if (width === 235) {
       await by('evaExit').click();
+      await by('evaLetGo').click({ timeout: 120000 });
       await page.waitForFunction(
         () => document.querySelector('#stationEvaPanel').dataset.mode === 'free',
         undefined,
@@ -327,10 +362,13 @@ export async function inspectMediumEvaRide(page, inspectView, { neutralWings = t
   if ((await assembly.getAttribute('aria-expanded')) !== 'true') await assembly.click();
   await by('openStationEva').click();
   await mode('inside');
-  await by('evaFoot').locator('summary').click();
+  await by('evaHatch').selectOption('TH_WENTIAN');
+  if (!(await by('evaFoot').evaluate((el) => el.open)))
+    await by('evaFoot').locator('summary').click();
   if ((await by('evaSupport').inputValue()) !== 'TH_WENTIAN')
     throw Error('The Wentian airlock did not select its own free small arm');
   await by('evaExit').click();
+  await by('evaLetGo').click({ timeout: 120000 });
   await mode('free');
   await by('evaApproach').click();
   await page.waitForFunction(() => !document.querySelector('#evaLock').disabled, undefined, {

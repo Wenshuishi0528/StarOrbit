@@ -816,6 +816,8 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
       inputs.armGuideNext.disabled = !guide.action && guide.phase !== 'complete';
     }
     inputs.armGroup.hidden = !state.combined;
+    inputs.armEva.disabled = moving || !operations.evaEnd(selected)?.available;
+    inputs.armEva.title = inputs.armEva.disabled ? t('请先完成当前动作。') : '';
     inputs.armGroupWrist.hidden = view === 'wrist';
     inputs.armGroupWrist.disabled = locked;
     for (const button of inputs.armGroups.children) {
@@ -1437,6 +1439,13 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     inputs[id].onchange = save;
   }
   inputs.armClose.onclick = close;
+  inputs.armEva.onclick = async () => {
+    const end = operations.evaEnd(selected);
+    if (!end?.available) return;
+    close();
+    if (await sim.eva.open()) sim.eva.selectSupport(end.id);
+    else sim.api.toast('航天员出舱未能载入。');
+  };
   inputs.armOpenWing.onclick = () => {
     if (!active || inputs.armOpenWing.hidden || !blockedWing) return;
     const { id, right } = blockedWing;
@@ -1597,6 +1606,10 @@ export function createStationArmWorkspace(sim, launcher, returningChanged) {
     open,
     evaEnd: operations.evaEnd,
     prepareEva: operations.prepareEva,
+    pairEva: (large, small, separate) =>
+      operations.command(large, separate ? 'separate' : 'assemble', small),
+    evaPairState: operations.state,
+    pauseEvaPair: (pause) => (pause ? operations.stop() : operations.resume()),
     tickEva(dt) {
       if (operations.busy) {
         operations.tick(dt);

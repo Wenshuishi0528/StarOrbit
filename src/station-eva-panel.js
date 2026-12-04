@@ -1,6 +1,8 @@
 import { onLanguageChange, t } from './i18n.js';
 import { PILOT_CODES, PILOT_KEY_AXES, pilotAxes } from './pilot-controls.js';
 import { canEnterStationWork } from './station-work-entry.js';
+import { evaDisplay } from './station-eva-instruments.js';
+import { reasonText } from './station-arm-workpanel.js';
 
 const directions = [
   ['forward', '前进'],
@@ -17,6 +19,7 @@ const directions = [
   ['rollRight', '右滚'],
 ];
 const phases = {
+  holding: '已抓住舱口扶手。松手后可飞行或乘臂。',
   inside: '位于气闸内',
   exiting: '正在出舱',
   free: '舱外自由飞行',
@@ -33,6 +36,15 @@ const supportProblems = {
   'foot-unavailable': '末端不可用',
 };
 const supportIssue = (reason) => supportProblems[reason] || '末端不可用';
+function driveStatus(s) {
+  if (s.mode === 'on-foot') return '机械臂驾驶 · 背包停用';
+  if (s.mode !== 'free' || s.departing) return '自动飞行 · 空格中止';
+  if (Math.abs(s.backpack - s.packTarget) > 0.005)
+    return s.packTarget ? '正在展开背包' : '正在收拢背包';
+  if (!s.rcs) return s.sas ? '惯性漂移 · SAS 待机' : '惯性漂移 · R 开启推力';
+  if (s.braking) return '制动';
+  return s.sas ? 'SAS 稳姿 · 平移用空格制动' : '手动姿态';
+}
 const difficulties = {
   ...supportProblems,
   'arm-wing-obstructed': '太阳翼挡住了机械臂展开。请选择另一臂，或回舱后调整翼角。',
@@ -55,7 +67,8 @@ const difficulties = {
   'already-inside': '位于气闸内',
   'already-on-foot': '航天靴已锁在脚限位器上',
   'autopilot-active': '请先完成当前动作。',
-  'route-obstructed': '舱体或太阳翼挡住了这条路径。',
+  'route-obstructed': '自动路线受阻。手动飞到开阔处，制动后重试。',
+  'departure-obstructed': '离开脚板的空间不足。请移动机械臂或转腕后再松靴。',
   'foot-obstructed': '舱体或太阳翼挡住了这条路径。',
   'airlock-obstructed': '舱体或太阳翼挡住了这条路径。',
   'outside-foot-window': '靠近脚限位器，减速并对齐航天靴。',
@@ -112,6 +125,19 @@ export function installEvaPanel(sim, handlers) {
     if (node.textContent !== value) node.textContent = value;
   };
   const view = sim.api.stage;
+  const instrument = evaDisplay(el, put);
+  const compact = window.matchMedia('(max-width: 760px), (max-height: 520px)');
+  function showPage(name) {
+    panel.dataset.page = name;
+    for (const b of el.evaTabs.children)
+      b.setAttribute('aria-pressed', String(b.dataset.page === name));
+    if (compact.matches) {
+      if (name === 'pad') el.evaKeys.open = true;
+      if (name === 'arm') el.evaFoot.open = true;
+      panel.scrollTop = 0;
+    }
+  }
+  compact.addEventListener('change', () => showPage(panel.dataset.page || 'flight'));
   function focusScene() {
     if (!view.hasAttribute('tabindex')) view.tabIndex = 0;
     view.focus({ preventScroll: true });
@@ -134,9 +160,18 @@ export function installEvaPanel(sim, handlers) {
     const arm = s.mode === 'on-foot' && (s.canRide ?? s.armReady);
     const fine = shift || el.evaFine.checked;
     const data = arm
-      ? { armRight: axes.right, armUp: axes.up, armForward: axes.forward, fine }
+      ? {
+          armRight: axes.right,
+          armUp: axes.up,
+          armForward: axes.forward,
+          armPitch: axes.pitch,
+          armYaw: axes.yaw,
+          armRoll: axes.roll,
+          group: el.evaGroup.value,
+          fine,
+        }
       : {
-          ...(s.mode === 'free' ? axes : pilotAxes([])),
+          ...(s.mode === 'free' && !s.departing && s.rcs ? axes : pilotAxes([])),
           brake: s.mode === 'free' && keys.has('Space'),
           fine,
         };
@@ -209,11 +244,32 @@ export function installEvaPanel(sim, handlers) {
     return supports.find((v) => v.id === s.supportId);
   }
   function restraintHint(s, support) {
+    if (s.pairing)
+      return t(
+        s.pairing.separate
+          ? '分离前，小臂会先重新取得舱面支撑。'
+          : '大臂先取转接件，再与小臂对接。锁紧后小臂离座。'
+      );
+    if (s.departing) return t('正在离开脚板。离开后可拆下换臂。');
+    if (s.armMoving) return t('正在从停泊位展开机械臂。');
     if (s.installing) return t('正在安装脚限位器。');
-    if (s.mode === 'on-foot') return t('H/N、J/L、I/K 点动机械臂，松开即停。');
+    if (s.mode === 'on-foot')
+      return t('④ H/N、J/L、I/K 平移，W/S、A/D、Q/E 绕脚板转向。松键即停。');
+    if (s.canLock) return t('③ 已对齐。点「锁靴」开始驾驶。');
     if (s.footInstalled && Number.isFinite(s.footDistance))
       return t('距脚限位器 {distance} m。', { distance: s.footDistance.toFixed(2) });
-    if (s.footAvailable || s.footInstalled) return t('使用时安装在空闲臂端，进舱后拆除。');
+    if (s.footAvailable) {
+      if (s.mode === 'inside' && !s.pair) return t('使用时安装在空闲臂端，进舱后拆除。');
+      if (s.mode === 'inside')
+        return t(
+          support?.combined
+            ? '① 双臂已连接。出舱后在小臂自由端安装脚板。'
+            : '① 可直接乘单臂。需要组合臂时，先连接双臂再出舱。'
+        );
+      return t('② 选臂后安装并接近。组臂或拆臂需先回舱。');
+    }
+    if (s.supports?.some((v) => v.reason === 'arm-busy'))
+      return t('请在舱内打开机械臂工作台，继续未完成的动作或收纳双臂。');
     if (s.supports?.length && !s.supports.some((v) => v.available))
       return Array.from(el.evaSupport.options, (option) => option.text).join(' / ');
     return t(support?.reason ? supportIssue(support.reason) : '当前构型没有空闲的机械臂末端。');
@@ -249,12 +305,28 @@ export function installEvaPanel(sim, handlers) {
     }
     if (changed) {
       collapse(false);
+      el.evaFoot.open = true;
+      el.evaKeys.open = false;
+      el.evaGroup.value = 'both';
       force = true;
       focusScene();
     }
-    if (s.mode !== lastMode) {
+    const owner = s.mode + '/' + !!s.departing + '/' + !!s.rcs;
+    if (owner !== lastMode) {
+      force = true;
       notice = '';
-      lastMode = s.mode;
+      if (
+        changed ||
+        (s.mode === 'free' && ['exiting', 'entering'].includes(lastMode.split('/')[0]))
+      )
+        showPage('flight');
+      if (s.mode === 'on-foot' || s.mode === 'approaching-foot' || s.canLock) showPage('arm');
+      if (s.mode === 'returning') showPage('flight');
+      lastMode = owner;
+      if (s.mode === 'on-foot') {
+        el.evaGroup.value = 'both';
+        el.evaFoot.open = true;
+      }
       neutral();
     }
     updateHatches(s, force);
@@ -263,67 +335,75 @@ export function installEvaPanel(sim, handlers) {
     panel.dataset.mode = s.mode || '';
     panel.dataset.foot = String(!!s.footInstalled);
     const cabin = s.mode === 'inside',
-      free = s.mode === 'free',
+      free = s.mode === 'free' && !s.departing,
       mounted = s.mode === 'on-foot';
     const riding = mounted && (s.canRide ?? s.armReady);
-    el.evaHatch.disabled = !cabin || !!s.armMoving;
+    el.evaHatch.disabled = !cabin || !!s.armMoving || !!s.pairing;
     el.evaExit.hidden = !s.canExit;
-    el.evaExit.disabled = !el.evaHatch.value || !!s.loading;
+    el.evaExit.disabled = !el.evaHatch.value || !!s.loading || !!s.pairing;
     el.evaEnter.hidden = cabin;
     el.evaEnter.disabled = !s.canEnter;
+    el.evaLetGo.hidden = s.mode !== 'holding';
     el.evaHome.hidden = cabin;
-    el.evaHome.disabled = s.mode === 'entering';
-    const openingPack = !!s.packTarget;
-    const packMoving = Math.abs((s.backpack || 0) - Number(openingPack)) > 0.005;
-    el.evaPack.disabled = !free || packMoving;
-    el.evaPack.setAttribute('aria-pressed', String(openingPack));
-    put(
-      el.evaPack,
-      t(
-        packMoving
-          ? openingPack
-            ? '正在展开背包'
-            : '正在收拢背包'
-          : openingPack
-            ? '收拢背包'
-            : '展开背包'
-      )
-    );
-    el.evaBrake.disabled = !free;
-    el.evaFoot.hidden = s.mode === 'exiting' || s.mode === 'entering';
+    el.evaHome.disabled = s.mode === 'entering' || s.mode === 'returning';
+    el.evaInstrument.hidden =
+      cabin || s.mode === 'holding' || s.mode === 'exiting' || s.mode === 'entering';
+    panel.toggleAttribute('data-pilot', !el.evaInstrument.hidden);
+    if (
+      !folded &&
+      !el.evaInstrument.hidden &&
+      (!compact.matches || panel.dataset.page === 'flight')
+    )
+      instrument(s, force);
+    el.evaPack.disabled = el.evaSas.disabled = !free;
+    el.evaSas.setAttribute('aria-pressed', String(free && s.sas));
+    el.evaSas.toggleAttribute('data-standby', free && s.sas && !s.rcs);
+    el.evaPack.setAttribute('aria-pressed', String(s.rcs));
+    put(el.evaControlState, t(driveStatus(s)));
+    el.evaBrake.hidden = riding;
+    el.evaBrake.disabled = riding || el.evaInstrument.hidden;
+    put(el.evaBrake, t(free || riding ? '制动' : '中止并制动'));
+    el.evaPadBrake.hidden = riding;
+    put(el.evaPadBrake, el.evaBrake.textContent);
+    el.evaFoot.hidden = s.mode === 'holding' || s.mode === 'exiting' || s.mode === 'entering';
+    el.evaPreparation.hidden = !cabin;
+    el.evaPair.hidden = !!s.pairing || !s.pair;
+    el.evaPair.disabled = !s.canSelectSupport;
+    put(el.evaPair, t(s.pair?.separate ? '分离双臂' : '连接双臂'));
+    el.evaPairPause.hidden = !s.pairing;
+    put(el.evaPairPause, t(s.pairing?.paused ? '继续运动' : '暂停运动'));
+    el.evaWorkbench.disabled = !!s.armMoving || !s.supportId;
+    el.evaGroupRow.hidden = !riding || !support?.combined;
     el.evaFootActions.hidden = cabin;
     el.evaInstall.hidden = !!s.footInstalled || !!s.installing || mounted;
     el.evaInstall.disabled = !free || !s.footAvailable;
-    el.evaApproach.hidden = mounted;
+    el.evaApproach.hidden = mounted || s.canLock;
     el.evaApproach.disabled = !free || !(s.canApproach ?? s.footAvailable) || !!s.installing;
     put(el.evaApproach, t(s.footInstalled ? '接近脚限位器' : '安装并接近脚限位器'));
     el.evaLock.hidden = !s.footInstalled || mounted;
     el.evaLock.disabled = !free || !s.canLock;
     el.evaRelease.hidden = !mounted;
+    el.evaRemove.hidden = !s.canRemoveFoot;
     put(el.evaFootHint, restraintHint(s, support));
-    put(
-      el.evaPilotHint,
-      t(
-        riding
-          ? 'H/N、J/L、I/K 点动机械臂，松开即停。'
-          : 'H/N 前后，J/L 左右，I/K 下上。W/S、A/D、Q/E 控制俯仰、偏航和滚转。'
-      )
-    );
-    directions.forEach(([name], i) => {
+    put(el.evaPilotHint, t('H/N 前后，J/L 左右，I/K 下上。W/S、A/D、Q/E 控制俯仰、偏航和滚转。'));
+    directions.forEach(([name]) => {
       const b = pad.get(PILOT_CODES[name]);
       if (!b) return;
-      b.hidden = riding && i >= 6;
-      b.disabled = !free && !riding;
+      b.disabled = !(free && s.rcs) && !riding;
     });
     put(el.evaRange, Number.isFinite(s.distance) ? s.distance.toFixed(1) + ' m' : '—');
     put(el.evaVelocity, Number.isFinite(s.speed) ? s.speed.toFixed(2) + ' m/s' : '—');
-    const why = notice || s.reason;
-    let status = phases[s.mode] || '舱外作业';
+    const why = s.reason || notice;
+    let status = s.pairing
+      ? reasonText(s.pairing.paused ? 'paused' : s.pairing.phase) || '双臂组合'
+      : phases[s.mode] || '舱外作业';
     if (why)
       status =
-        difficulties[why] ||
-        (typeof why === 'string' && /[\u3400-\u9fff]/.test(why) ? why : '当前状态无法执行此动作。');
-    put(el.evaStatus, t(status));
+        (why === 'obstructed' && riding
+          ? '已停止以避免碰撞。请反向移动或调整姿态。'
+          : difficulties[why]) ||
+        (typeof why === 'string' && /[\u3400-\u9fff]/.test(why) ? why : reasonText(why));
+    put(el.evaStatus, t(status, { degrees: Math.ceil(s.pairing?.degrees || 0) }));
     el.evaStatus.toggleAttribute('data-error', !!why);
     drive(s);
   }
@@ -340,7 +420,7 @@ export function installEvaPanel(sim, handlers) {
   }
   async function command(action) {
     const result = await handlers.command(action);
-    notice = result?.ok === false ? result.reason || 'busy' : '';
+    notice = result?.ok === false && !snapshot().reason ? result.reason || 'busy' : '';
     refresh();
     if (active) focusScene();
   }
@@ -371,6 +451,13 @@ export function installEvaPanel(sim, handlers) {
     }
   }
   launcher.onclick = show;
+  for (const b of el.evaTabs.children)
+    b.onclick = () => {
+      neutral();
+      showPage(b.dataset.page);
+      refresh(true);
+      focusScene();
+    };
   el.evaCollapse.onclick = () => collapse(!folded);
   const end = () => {
     neutral();
@@ -380,14 +467,21 @@ export function installEvaPanel(sim, handlers) {
   el.evaEnd.onclick = end;
   for (const [id, action] of Object.entries({
     evaExit: 'exit',
+    evaLetGo: 'release-rail',
     evaEnter: 'enter',
     evaHome: 'return',
     evaInstall: 'install-foot',
     evaApproach: 'approach-foot',
     evaLock: 'dock-foot',
     evaRelease: 'leave-foot',
-    evaPack: 'toggle-pack',
+    evaPack: 'toggle-rcs',
+    evaSas: 'toggle-sas',
+    evaPair: 'pair',
+    evaPairPause: 'pause-pair',
+    evaWorkbench: 'workbench',
+    evaRemove: 'remove-foot',
     evaBrake: 'brake',
+    evaPadBrake: 'brake',
   }))
     el[id].onclick = () => command(action);
   el.evaHatch.onchange = () => {
@@ -406,7 +500,14 @@ export function installEvaPanel(sim, handlers) {
     handlers.view(el.evaView.value);
     focusScene();
   };
-  el.evaFine.onchange = () => drive(snapshot(), true);
+  el.evaFine.onchange = () => {
+    drive(snapshot(), true);
+    focusScene();
+  };
+  el.evaGroup.onchange = () => {
+    neutral();
+    focusScene();
+  };
   for (const [name, caption] of directions) {
     const code = PILOT_CODES[name],
       button = document.createElement('button'),
@@ -457,9 +558,25 @@ export function installEvaPanel(sim, handlers) {
       const s = snapshot();
       const button = e.target.closest?.('button, summary');
       const move = !!PILOT_KEY_AXES[e.code] || (e.code === 'Space' && !button);
-      if (!move && !['Home', 'Slash', 'ShiftLeft', 'ShiftRight'].includes(e.code)) return;
+      if (
+        !move &&
+        !['KeyR', 'KeyT', 'KeyV', 'Home', 'Slash', 'ShiftLeft', 'ShiftRight'].includes(e.code)
+      )
+        return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (e.code === 'KeyV') {
+        if (!e.repeat) {
+          const views = el.evaView.options;
+          handlers.view(views[(el.evaView.selectedIndex + 1) % views.length].value);
+        }
+        return;
+      }
+      if (e.code === 'KeyR' || e.code === 'KeyT') {
+        if (!e.repeat && !el.evaPack.disabled)
+          command(e.code === 'KeyR' ? 'toggle-rcs' : 'toggle-sas');
+        return;
+      }
       if (e.code === 'Home') {
         if (!e.repeat && !el.evaHome.hidden && !el.evaHome.disabled) command('return');
         return;
@@ -467,15 +584,23 @@ export function installEvaPanel(sim, handlers) {
       if (e.code === 'Slash') {
         if (!e.repeat) {
           if (folded) collapse(false);
-          el.evaKeys.open = !el.evaKeys.open;
+          if (compact.matches && !el.evaInstrument.hidden)
+            showPage(panel.dataset.page === 'pad' ? 'flight' : 'pad');
+          else el.evaKeys.open = !el.evaKeys.open;
         }
         return;
       }
       shift = e.shiftKey;
-      if (move && !held.has(e.code)) {
+      if (move && !e.repeat && !held.has(e.code)) {
         held.add(e.code);
-        pulses.set(e.code, performance.now() + 32);
-        if (e.code === 'Space' && s.mode === 'free') command('brake');
+        if (e.code === 'Space') {
+          neutral();
+          if (s.mode === 'holding') command('release-rail');
+          else if (s.pairing) command('pause-pair');
+          else if (!el.evaBrake.disabled) command('brake');
+          return;
+        }
+        if (s.mode !== 'on-foot') pulses.set(e.code, performance.now() + 32);
       }
       drive(s);
     },

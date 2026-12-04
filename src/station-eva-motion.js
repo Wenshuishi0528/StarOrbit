@@ -1,13 +1,27 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
+import { allocateEvaJets, EVA_COM, EVA_JETS, evaPodCenter } from './station-eva-rcs.js';
 
 const up = new Vector3(0, 1, 0);
 const directions = [new Vector3(1, 0, 0), up, new Vector3(0, 0, 1)];
 const zero = new Vector3();
-const bodies = [
-  ['boots', 0.29, 0.22],
-  ['body', 0.89, 0.34],
-  ['helmet', 1.47, 0.29],
-];
+// Shared with the arm's payload guard: [part, y, radius, x, z].
+function suitBounds(pack) {
+  const bodies = [
+    ['boots', 0.29, 0.22, 0, 0],
+    ['body', 0.89, 0.34 + 0.065 * pack, 0, 0],
+    ['helmet', 1.47, 0.29, 0, 0],
+  ];
+  for (const side of [-1, 1]) {
+    const c = evaPodCenter(side, pack);
+    for (const dy of [-0.064, 0.064]) bodies.push(['pack', c.y + dy, 0.082, c.x, c.z]);
+  }
+  return bodies;
+}
+const stowed = suitBounds(0),
+  deployed = suitBounds(1);
+export function evaBodySpheres(pack) {
+  return pack === 1 ? deployed : pack === 0 ? stowed : suitBounds(pack);
+}
 const hatchStandoff = 0.72,
   footStandoff = 0.64;
 const maxSpeed = 0.64,
@@ -15,11 +29,26 @@ const maxSpeed = 0.64,
   brakePower = 0.67;
 const maxSpin = 0.65,
   spinPower = 0.68,
+  spinBrake = 1.5,
   attitudeRate = 0.68;
 const ok = () => ({ ok: true, reason: null });
 const failed = (reason) => ({ ok: false, reason });
 const limit = (n) => (Number.isFinite(n) ? MathUtils.clamp(n, -1, 1) : 0);
 const copyPose = (p, q) => ({ p: p.clone(), q: q.clone() });
+const centre = (p, q) => EVA_COM.clone().applyQuaternion(q).add(p);
+const boots = (c, q) => c.sub(EVA_COM.clone().applyQuaternion(q));
+function between(from, to, t) {
+  const q = from.q.clone().slerp(to.q, t).normalize();
+  const c = centre(from.p, from.q).lerp(centre(to.p, to.q), t);
+  return { p: boots(c, q), q };
+}
+// Shortest rotation in body axes, independent of the sign of either quaternion.
+function rotationVector(from, to) {
+  const q = from.clone().conjugate().multiply(to);
+  const v = new Vector3(q.x, q.y, q.z);
+  if (q.w < 0) v.negate();
+  return v.setLength(2 * Math.atan2(v.length(), Math.abs(q.w)));
+}
 function framePose(matrix, height = 0) {
   if (!matrix?.isMatrix4 || !matrix.elements.every(Number.isFinite)) return null;
   const p = new Vector3(),
@@ -33,9 +62,16 @@ function toward(value, goal, step) {
   return value.addScaledVector(change.normalize(), step);
 }
 
-// Inputs and collision sweeps are in metres in the host core's frame. The
-// model origin is between the boot soles, +Y towards the head and +Z forward.
-export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = () => null }) {
+// The rig and docking poses originate between the soles. Linear velocity
+// always belongs to the suit COM, in metres/second relative to the host.
+export function createEvaMotion({
+  hatchFrame,
+  gripHeight = null,
+  footFrame = () => null,
+  sweep = () => null,
+}) {
+  let holdingExit = false;
+  const grip = () => framePose(hatchFrame(), gripHeight);
   const cabin = () => framePose(hatchFrame(), -1.83);
   const outside = () => framePose(hatchFrame(), hatchStandoff);
   const start = cabin() || { p: new Vector3(), q: new Quaternion() };
@@ -43,29 +79,28 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     quaternion = start.q,
     velocity = new Vector3(),
     angularVelocity = new Vector3();
+  const jets = new Array(EVA_JETS.length).fill(0);
   let mode = 'inside',
     reason = null,
     pack = 0,
     packTarget = 0,
-    thrusters = 0,
+    sas = true,
+    hold = null,
     braking = false;
   let route = [],
     trail = [],
     nearFoot = false,
     lockRequested = false,
     departing = false,
-    returnFromFoot = false,
-    previousFoot = null;
+    returnFromFoot = false;
   const current = () => copyPose(position, quaternion);
 
-  function collision(from, to, passage = null) {
+  function collision(from, to, passage = null, bounds = evaBodySpheres(pack)) {
     let nearest = null;
-    const a = up.clone().applyQuaternion(from.q),
-      b = up.clone().applyQuaternion(to.q);
-    for (const [part, height, r] of bodies) {
-      const first = from.p.clone().addScaledVector(a, height),
-        last = to.p.clone().addScaledVector(b, height);
-      const hit = sweep(first, last, r + (part === 'body' ? 0.065 * pack : 0), {
+    for (const [part, y, r, x, z] of bounds) {
+      const first = new Vector3(x, y, z).applyQuaternion(from.q).add(from.p),
+        last = new Vector3(x, y, z).applyQuaternion(to.q).add(to.p);
+      const hit = sweep(first, last, r, {
         passage,
         part,
         mode,
@@ -81,15 +116,16 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
   function advance(to, passage = null) {
     const before = current(),
       hit = collision(before, to, passage);
-    const fraction = hit ? Math.max(0, hit.fraction - 0.012) : 1;
-    position.lerp(to.p, fraction);
-    quaternion.slerp(to.q, fraction).normalize();
+    const next = hit ? between(before, to, Math.max(0, hit.fraction - 0.012)) : to;
+    position.copy(next.p);
+    quaternion.copy(next.q).normalize();
     if (hit) {
       const normal = hit.normal?.isVector3 ? hit.normal : null;
       if (normal && velocity.dot(normal) < 0)
         velocity.addScaledVector(normal, -velocity.dot(normal));
       else if (!normal) velocity.setScalar(0);
       angularVelocity.setScalar(0);
+      hold = null;
     }
     return hit;
   }
@@ -109,9 +145,8 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     const count = Math.max(1, Math.ceil(from.q.angleTo(to.q) / 0.18));
     let previous = from;
     for (let i = 1; i <= count; i++) {
-      const t = i / count,
-        next = { p: from.p.clone().lerp(to.p, t), q: from.q.clone().slerp(to.q, t) };
-      const hit = collision(previous, next);
+      const next = between(from, to, i / count);
+      const hit = collision(previous, next, null, deployed);
       if (hit) return { ...hit, fraction: (i - 1 + hit.fraction) / count };
       previous = next;
     }
@@ -120,7 +155,7 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
   function bridge(here, to) {
     const hit = bodyPath(here, to);
     if (!hit) return [to];
-    const contact = here.p.clone().lerp(to.p, hit.fraction);
+    const contact = between(here, to, hit.fraction).p;
     const towards = to.p.clone().sub(here.p).normalize();
     const normal = hit.normal?.isVector3 ? hit.normal.clone() : towards.clone().negate();
     const tangent = towards.clone().cross(normal);
@@ -205,37 +240,66 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     nearFoot = false;
     departing = false;
     returnFromFoot = false;
-    previousFoot = null;
+    hold = null;
     braking = true;
-    thrusters = 0;
+    packTarget = 1;
+    jets.fill(0);
   }
   function planReturn(goal) {
     // Every recorded pose was flown with the astronaut's actual attitude.
     // Reuse clear stretches of that trail around panels and pressure shells.
-    if (!bodyPath(current(), goal)) route = [goal];
-    else route = trail.length > 1 ? reverseTrail(goal) : plan(goal) || [goal];
+    route = plan(goal) || (trail.length > 1 ? reverseTrail(goal) : [goal]);
+  }
+  function rest() {
+    velocity.setScalar(0);
+    angularVelocity.setScalar(0);
+    jets.fill(0);
+    hold = null;
+    braking = false;
   }
   function moveThroughHatch(nextMode) {
     mode = nextMode;
-    velocity.setScalar(0);
-    angularVelocity.setScalar(0);
+    rest();
+    nearFoot = departing = returnFromFoot = false;
     packTarget = 0;
     reason = null;
     return ok();
+  }
+  function departureIssue() {
+    const goal = framePose(footFrame(), footStandoff);
+    if (!goal) return 'foot-unavailable';
+    // Keep both catches locked until the side pods and the complete lift
+    // off the plate are clear. The pilot can still turn or back out the arm.
+    const body = evaBodySpheres(pack);
+    const at = ([, y, , x, z]) => new Vector3(x, y, z).applyQuaternion(quaternion).add(position);
+    for (let i = 0; i < body.length; i++) {
+      const [part, , r] = deployed[i];
+      if (part !== 'pack' && part !== 'body') continue;
+      if (sweep(at(body[i]), at(deployed[i]), r, { part, mode, passage: 'foot' }))
+        return 'departure-obstructed';
+    }
+    return collision(current(), goal, 'foot', deployed) ? 'departure-obstructed' : null;
   }
   function returnHome() {
     const goal = outside();
     if (!goal) return failed('hatch-unavailable');
     if (mode === 'inside') return failed('already-inside');
     if (mode === 'entering' || mode === 'returning') return ok();
-    if (mode === 'exiting') return moveThroughHatch('entering');
+    if (mode === 'exiting' || mode === 'holding') return moveThroughHatch('entering');
+    if (mode === 'on-foot') {
+      const issue = departureIssue();
+      if (issue) return failed(issue);
+    }
     // Home can be pressed between releasing the catches and physically
     // clearing the plate, or before choosing to engage the catches.
     returnFromFoot = mode === 'on-foot' || departing || nearFoot || !!bootReady();
+    // The arm stops at release. Withdraw normally to the plate without
+    // carrying the last sample of the driven arm's velocity into flight.
+    if (mode === 'on-foot') rest();
     mode = 'returning';
     nearFoot = false;
     departing = false;
-    previousFoot = null;
+    hold = null;
     packTarget = 1;
     braking = false;
     reason = null;
@@ -245,9 +309,16 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
   }
   function command(action) {
     if (action === 'return') return returnHome();
+    if (mode === 'holding') {
+      if (action === 'enter') return moveThroughHatch('entering');
+      if (action !== 'release-rail') return failed('inside-airlock');
+      holdingExit = false;
+      return moveThroughHatch('exiting');
+    }
     if (action === 'enter') {
       if (mode === 'inside') return failed('already-inside');
-      if (mode !== 'free' || !hatchReady(outside())) return failed('hatch-out-of-range');
+      if (mode !== 'free' || departing || !hatchReady(outside()))
+        return failed('hatch-out-of-range');
       return moveThroughHatch('entering');
     }
     if (action === 'exit') {
@@ -255,6 +326,7 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
         return failed('airlock-busy');
       if (!cabin() || !outside()) return failed('hatch-unavailable');
       trail = [];
+      holdingExit = gripHeight !== null;
       return moveThroughHatch('exiting');
     }
     if (mode === 'inside' || mode === 'entering' || mode === 'exiting')
@@ -265,21 +337,30 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
       route = [];
       nearFoot = departing = returnFromFoot = false;
       braking = true;
+      hold = null;
       packTarget = 1;
       reason = null;
       return ok();
     }
-    if (action === 'toggle-pack') {
-      if (mode !== 'free' && mode !== 'on-foot') return failed('autopilot-active');
-      packTarget = packTarget ? 0 : 1;
+    if (action === 'toggle-pack' || action === 'toggle-rcs' || action === 'toggle-sas') {
+      if (mode !== 'free' || departing) return failed('autopilot-active');
+      if (action === 'toggle-sas') sas = !sas;
+      else {
+        packTarget = packTarget ? 0 : 1;
+        braking = false;
+        jets.fill(0);
+      }
+      hold = null;
       reason = null;
       return ok();
     }
     if (action === 'leave-foot') {
       if (mode !== 'on-foot') return failed('not-on-foot');
+      const issue = departureIssue();
+      if (issue) return failed(issue);
       mode = 'free';
       departing = true;
-      previousFoot = null;
+      rest();
       nearFoot = false;
       packTarget = 1;
       reason = null;
@@ -287,6 +368,7 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     }
     if (action === 'approach-foot' || action === 'dock-foot') {
       if (mode === 'on-foot') return failed('already-on-foot');
+      if (mode !== 'free' || departing) return failed('autopilot-active');
       const foot = framePose(footFrame(), footStandoff);
       if (!foot) return failed('foot-unavailable');
       if (action === 'dock-foot' && !bootReady()) return failed('outside-foot-window');
@@ -300,12 +382,22 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
       departing = false;
       braking = false;
       packTarget = 1;
+      hold = null;
       return ok();
     }
     return failed('unknown-command');
   }
+  function fire(v, w, dt) {
+    return allocateEvaJets(
+      v.clone().sub(velocity).divideScalar(dt).applyQuaternion(quaternion.clone().conjugate()),
+      w.clone().sub(angularVelocity).divideScalar(dt),
+      jets
+    );
+  }
   function steer(goal, dt, passage, speed = maxSpeed) {
-    const delta = goal.p.clone().sub(position),
+    const start = centre(position, quaternion),
+      finish = centre(goal.p, goal.q),
+      delta = finish.clone().sub(start),
       distance = delta.length(),
       angle = quaternion.angleTo(goal.q);
     // The swept path interpolates attitude with position. Turning to the
@@ -314,38 +406,64 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     const desired = delta.setLength(
       Math.min(linearLimit, Math.sqrt(2 * acceleration * distance) * 0.77)
     );
-    const old = velocity.clone();
-    toward(velocity, desired, acceleration * dt);
-    const after = position.clone().addScaledVector(velocity, dt);
-    const gap = goal.p.clone().sub(position);
-    if (gap.dot(velocity) >= 0 && gap.length() <= velocity.length() * dt + 0.00005) {
-      after.copy(goal.p);
-      velocity.setScalar(0);
+    const v = toward(velocity.clone(), desired, acceleration * dt);
+    const after = start.clone().addScaledVector(v, dt);
+    const gap = finish.clone().sub(start);
+    if (gap.dot(v) >= 0 && gap.length() <= v.length() * dt + 0.00005) {
+      after.copy(finish);
+      v.setScalar(0);
     }
     const progress =
-      distance > 0.003 ? MathUtils.clamp(1 - after.distanceTo(goal.p) / distance, 0, 1) : 1;
+      distance > 0.003 ? MathUtils.clamp(1 - after.distanceTo(finish) / distance, 0, 1) : 1;
     const q = quaternion
       .clone()
       .rotateTowards(goal.q, Math.min(attitudeRate * dt, angle * progress));
-    toward(angularVelocity, zero, spinPower * dt);
-    thrusters = Math.min(
-      1,
-      old.distanceTo(velocity) / (acceleration * dt) + quaternion.angleTo(q) / (attitudeRate * dt)
-    );
-    return advance({ p: after, q }, passage);
+    const w = rotationVector(quaternion, q).divideScalar(dt);
+    if (passage !== 'hatch') fire(v, w, dt);
+    velocity.copy(v);
+    angularVelocity.copy(w);
+    return advance({ p: boots(after, q), q }, passage);
+  }
+  function drift(v, w, dt) {
+    const c = centre(position, quaternion)
+      .addScaledVector(velocity, dt / 2)
+      .addScaledVector(v, dt / 2);
+    const mean = angularVelocity.clone().lerp(w, 0.5),
+      angle = mean.length() * dt;
+    const q = quaternion.clone();
+    if (angle) q.multiply(new Quaternion().setFromAxisAngle(mean.normalize(), angle)).normalize();
+    velocity.copy(v);
+    angularVelocity.copy(w);
+    return advance({ p: boots(c, q), q });
+  }
+  function manualTurn(spin, dt) {
+    const w = angularVelocity.clone();
+    if (!sas) {
+      if (spin.lengthSq()) w.addScaledVector(spin, spinPower * dt).clampLength(0, maxSpin);
+      return w;
+    }
+    if (spin.lengthSq()) {
+      // Rate command. Damp unwanted motion about the two other axes too.
+      hold = null;
+      return toward(w, spin.clone().multiplyScalar(maxSpin), spinPower * dt);
+    }
+    // First arrest rotation, then hold the attained attitude. Capturing
+    // before braking would make a fast turn reverse as soon as it stops.
+    if (!hold && w.lengthSq()) return toward(w, zero, spinBrake * dt);
+    hold ??= quaternion.clone();
+    const error = rotationVector(quaternion, hold);
+    if (error.lengthSq() < 1e-14) error.setScalar(0);
+    return toward(w, error.multiplyScalar(4).clampLength(0, maxSpin), spinBrake * dt);
   }
   function free(dt, input) {
     if (departing) {
       const foot = framePose(footFrame(), footStandoff);
-      if (!foot) {
-        departing = false;
-        return;
-      }
+      if (!foot) return abort('foot-unavailable');
       const hit = steer(foot, dt, 'foot', 0.18);
       if (hit) abort('route-obstructed');
       else if (stoppedAt(foot)) {
         departing = false;
-        velocity.setScalar(0);
+        rest();
       }
       logTrail();
       return;
@@ -361,39 +479,43 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
       0,
       1
     );
-    if (input.brake) braking = true;
-    else if (linear.lengthSq() || spin.lengthSq()) braking = false;
-    const power = packTarget ? pack : 0;
-    if (braking) {
-      const work = velocity.lengthSq() + angularVelocity.lengthSq();
-      toward(velocity, zero, brakePower * power * dt);
-      toward(angularVelocity, zero, spinPower * power * dt);
-      thrusters = work > 0.00001 ? power : 0;
-      if (!velocity.lengthSq() && !angularVelocity.lengthSq()) braking = false;
-    } else {
-      velocity
-        .addScaledVector(linear.applyQuaternion(quaternion), acceleration * power * dt)
-        .clampLength(0, maxSpeed);
-      angularVelocity.addScaledVector(spin, spinPower * power * dt).clampLength(0, maxSpin);
-      thrusters = power * Math.max(linear.length(), spin.length());
+    if (input.brake) {
+      braking = true;
+      hold = null;
+      packTarget = 1;
+    } else if (linear.lengthSq() || spin.lengthSq()) braking = false;
+    const v = velocity.clone(),
+      w = angularVelocity.clone();
+    if (packTarget && pack === 1) {
+      if (braking) {
+        toward(v, zero, brakePower * dt);
+        toward(w, zero, spinBrake * dt);
+      } else {
+        if (linear.lengthSq())
+          v.addScaledVector(linear.applyQuaternion(quaternion), acceleration * dt).clampLength(
+            0,
+            maxSpeed
+          );
+        w.copy(manualTurn(spin, dt));
+      }
+      const scale = fire(v, w, dt);
+      if (scale < 1) {
+        v.lerp(velocity, 1 - scale);
+        w.lerp(angularVelocity, 1 - scale);
+      }
+      if (!v.lengthSq() && !w.lengthSq()) braking = false;
     }
-    const q = quaternion.clone(),
-      rate = angularVelocity.length();
-    if (rate)
-      q.multiply(
-        new Quaternion().setFromAxisAngle(angularVelocity.clone().divideScalar(rate), rate * dt)
-      );
-    const hit = advance({ p: position.clone().addScaledVector(velocity, dt), q });
+    const hit = drift(v, w, dt);
     if (hit) reason = 'obstructed';
     else if (reason === 'obstructed' || input.brake || linear.lengthSq() || spin.lengthSq())
       reason = null;
     logTrail(!!hit);
   }
   function substep(dt, input) {
-    thrusters = 0;
-    pack = MathUtils.clamp(pack + MathUtils.clamp(packTarget - pack, -dt * 0.8, dt * 0.8), 0, 1);
-    if (mode === 'inside') {
-      const pose = cabin();
+    jets.fill(0);
+    pack = MathUtils.clamp(pack + MathUtils.clamp(packTarget - pack, -dt * 2.5, dt * 2.5), 0, 1);
+    if (mode === 'inside' || mode === 'holding') {
+      const pose = mode === 'holding' ? grip() : cabin();
       if (pose) {
         position.copy(pose.p);
         quaternion.copy(pose.q);
@@ -402,14 +524,13 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     }
     if (mode === 'exiting' || mode === 'entering') {
       const exiting = mode === 'exiting',
-        goal = exiting ? outside() : cabin();
+        goal = exiting ? (holdingExit ? grip() : outside()) : cabin();
       if (!goal) {
         reason = 'hatch-unavailable';
         return;
       }
       if (!exiting && pack > 0.001) return;
       const hit = steer(goal, dt, 'hatch', 0.33);
-      thrusters = 0;
       if (hit) {
         reason = 'airlock-obstructed';
         return;
@@ -418,8 +539,11 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
       if (stoppedAt(goal, 0.005)) {
         position.copy(goal.p);
         quaternion.copy(goal.q);
-        velocity.setScalar(0);
-        angularVelocity.setScalar(0);
+        rest();
+        if (exiting && holdingExit) {
+          mode = 'holding';
+          return;
+        }
         mode = exiting ? 'free' : 'inside';
         packTarget = exiting ? 1 : 0;
         trail = [];
@@ -430,18 +554,25 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     if (mode === 'on-foot') {
       const goal = framePose(footFrame());
       if (!goal) {
+        rest();
         abort('foot-unavailable');
         return;
       }
-      const old = position.clone(),
+      const before = current(),
         hit = advance(goal, 'foot');
       if (hit) {
+        rest();
         abort('foot-obstructed');
         return;
       }
-      if (previousFoot) velocity.copy(position).sub(old).divideScalar(dt).clampLength(0, maxSpeed);
-      previousFoot = goal;
+      velocity.copy(centre(position, quaternion)).sub(centre(before.p, before.q)).divideScalar(dt);
+      angularVelocity.copy(rotationVector(before.q, quaternion)).divideScalar(dt);
       logTrail();
+      return;
+    }
+    // A powered automatic manoeuvre must wait for the jet rails to open.
+    if ((mode !== 'free' || departing) && pack < 1) {
+      if (velocity.lengthSq() || angularVelocity.lengthSq()) drift(velocity, angularVelocity, dt);
       return;
     }
     if (mode === 'free') {
@@ -495,8 +626,7 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
       if (!lockRequested) {
         mode = 'free';
         nearFoot = false;
-        velocity.setScalar(0);
-        angularVelocity.setScalar(0);
+        rest();
         return;
       }
       const lock = framePose(footFrame());
@@ -505,34 +635,35 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
         return;
       }
       mode = 'on-foot';
-      previousFoot = lock;
+      packTarget = 0;
       nearFoot = false;
-      velocity.setScalar(0);
-      angularVelocity.setScalar(0);
+      rest();
       return;
     }
-    velocity.setScalar(0);
-    angularVelocity.setScalar(0);
-    mode = 'entering';
-    packTarget = 0;
+    moveThroughHatch('entering');
   }
   function state() {
     const goal = outside();
     return {
       mode,
       position: position.clone(),
+      centre: centre(position, quaternion),
       quaternion: quaternion.clone(),
       velocity: velocity.clone(),
       angularVelocity: angularVelocity.clone(),
       speed: velocity.length(),
       backpack: pack,
       packTarget,
-      thrusters,
+      sas,
+      rcs: !!packTarget,
+      jets: jets.slice(),
+      thrusters: Math.max(...jets),
       reason,
       braking,
+      departing,
       footAvailable: !!footFrame(),
-      lockReady: !!bootReady(),
-      atHatch: hatchReady(goal),
+      lockReady: !departing && !!bootReady(),
+      atHatch: !departing && hatchReady(goal),
     };
   }
   return {
@@ -541,7 +672,9 @@ export function createEvaMotion({ hatchFrame, footFrame = () => null, sweep = ()
     step(dt, input = {}) {
       if (!Number.isFinite(dt) || dt <= 0) return state();
       const duration = Math.min(dt, 60),
-        steps = Math.ceil(duration * 30);
+        // A moving arm provides one already-guarded pose per frame. A
+        // second substep at the same pose would erase the measured rates.
+        steps = mode === 'on-foot' ? 1 : Math.ceil(duration * 30);
       for (let i = 0; i < steps; i++) substep(duration / steps, input);
       return state();
     },

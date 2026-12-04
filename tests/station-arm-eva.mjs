@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Group, Vector3 } from 'three';
+import { Group, MathUtils, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assemblyPresetSlots, describeAssembly, placementMatrices } from '../src/assembly.js';
 import { readArmRig, createArmExercise, stationObstacles } from '../src/station-arm-rig.js';
 import { createStationArmOperations } from '../src/station-arm-operations.js';
 import { frameError } from '../src/station-arm-kinematics.js';
+import { evaBootOffset } from '../src/station-eva-actor.js';
+import { VIEW_UNITS_PER_METRE } from '../src/missions.js';
 
 const bytes = await readFile(new URL('../assets/station.glb', import.meta.url));
 const { scene } = await new GLTFLoader().parseAsync(
@@ -13,6 +15,12 @@ const { scene } = await new GLTFLoader().parseAsync(
   ''
 );
 const meta = JSON.parse(await readFile(new URL('../assets/model.json', import.meta.url)));
+const suit = await readFile(new URL('../assets/spacecraft/feitian-eva.glb', import.meta.url));
+const { scene: equipment } = await new GLTFLoader().parseAsync(
+  suit.buffer.slice(suit.byteOffset, suit.byteOffset + suit.byteLength),
+  ''
+);
+const restraint = equipment.getObjectByName('EVA_FOOT_RESTRAINT');
 function station(slots) {
   const model = new Group(),
     groups = {},
@@ -100,6 +108,89 @@ function drive(id) {
   assert.equal(stopped.reason, 'obstructed');
   assert(!stopped.moved && end.tip.matrixWorld.equals(moved));
 }
+// Measure the real soles, independently from the control frame and joint FK.
+// The same keys must move and turn in the helmet frame in every configuration.
+function ride(id, group = 'both') {
+  const end = ops.evaEnd(id),
+    bootOffset = evaBootOffset(restraint, end.kind),
+    beforeOffset = bootOffset.clone();
+  const feet = () => {
+    end.tip.updateWorldMatrix(true, false);
+    const m = end.tip.matrixWorld.clone();
+    return m
+      .setPosition(new Vector3().setFromMatrixPosition(m).divideScalar(VIEW_UNITS_PER_METRE))
+      .multiply(bootOffset);
+  };
+  const fixed = end.combined
+    ? group === 'small'
+      ? th
+      : group === 'large'
+        ? wt
+        : null
+    : id === th
+      ? wt
+      : th;
+  const unchanged = fixed && task(fixed).angles.slice();
+  const dt = 0.08,
+    fine = group !== 'both',
+    scale = fine ? 0.2 : 1;
+  for (const axis of ['right', 'up', 'forward', 'pitch', 'yaw', 'roll'])
+    for (const sign of [1, -1]) {
+      const first = feet();
+      const result = ops.driveEva(id, { [axis]: sign }, dt, { group, bootOffset, fine });
+      const info = [
+        id,
+        end.workingEnd,
+        group,
+        axis,
+        sign,
+        result.reason,
+        result.blocker?.name,
+      ].join(' ');
+      assert(result.ok && result.moved, info);
+      const delta = first.invert().multiply(feet()),
+        direction = new Vector3(
+          ['right', 'pitch'].includes(axis) ? -1 : 0,
+          ['up', 'yaw'].includes(axis) ? 1 : 0,
+          ['forward', 'roll'].includes(axis) ? 1 : 0
+        ).multiplyScalar(sign);
+      const linear = ['right', 'up', 'forward'].includes(axis);
+      const shift = linear ? direction.clone().multiplyScalar(0.22 * dt * scale) : new Vector3();
+      const turn = linear
+        ? new Quaternion()
+        : new Quaternion().setFromAxisAngle(direction, MathUtils.degToRad(14) * dt * scale);
+      assert(new Vector3().setFromMatrixPosition(delta).distanceTo(shift) < 0.0001, info);
+      assert(
+        new Quaternion().setFromRotationMatrix(delta).normalize().angleTo(turn) < 0.0002,
+        info
+      );
+      if (end.combined) assert(ops.pairMetrics(th, wt).aligned);
+      if (fixed) assert.deepEqual(task(fixed).angles, unchanged);
+    }
+  assert(bootOffset.equals(beforeOffset));
+}
+// Reject the second collision sample after the joints have already started to
+// move. The scene, angles and return trail must all remain at the initial pose.
+function rejectLoadedMove(id) {
+  const end = ops.evaEnd(id),
+    first = end.tip.matrixWorld.clone(),
+    saved = ops.snapshot();
+  let calls = 0;
+  const result = ops.driveEva(id, { pitch: 1 }, 0.12, {
+    bootOffset: evaBootOffset(restraint, end.kind),
+    payloadObstruction(before, after) {
+      assert(first.equals(before) && !first.equals(after));
+      assert(after.equals(end.tip.matrixWorld));
+      return ++calls === 2 ? end.tip : null;
+    },
+  });
+  assert.equal(calls, 2);
+  assert(!result.ok && !result.moved && result.reason === 'obstructed');
+  assert(end.tip.matrixWorld.equals(first));
+  assert.deepEqual(ops.snapshot(), saved);
+}
+ride(wt);
+rejectLoadedMove(wt);
 drive(wt);
 assert.deepEqual(task(th).angles, nativeLarge);
 finish(ops.command(wt, 'park'));
@@ -110,11 +201,16 @@ assert.equal(ops.prepareEva(wt).reason, 'end-occupied');
 finish(ops.command(wt, 'step'));
 assert.equal(ops.evaEnd(wt).tip, small.baseTip);
 finish(ops.prepareEva(wt));
+ride(wt);
 drive(wt);
 assert.equal(ops.state(wt).base, berth);
 assert.deepEqual(task(th).angles, nativeLarge);
 finish(ops.command(wt, 'park'));
 assert(ops.state(wt).atHome && ops.state(th).atHome);
+finish(ops.prepareEva(th));
+ride(th);
+rejectLoadedMove(th);
+finish(ops.command(th, 'park'));
 
 finish(ops.command(th, 'combine', wt));
 assert.equal(ops.evaEnd(th).reason, 'end-occupied');
@@ -127,6 +223,8 @@ assert.equal(joined.tip, small.baseTip);
 assert.deepEqual(joined.armIds, [th, wt]);
 assert.equal(ops.evaEnd(th).id, wt);
 assert.equal(ops.evaEnd(th).tip, joined.tip);
+for (const group of ['both', 'small', 'large']) ride(wt, group);
+rejectLoadedMove(wt);
 const bigStart = task(th).angles.slice(),
   smallStart = task(wt).angles.slice();
 drive(wt);

@@ -17,9 +17,9 @@ function difference(p, q, target, attitude) {
 }
 const norm2 = (a) => a.reduce((sum, x) => sum + x * x, 0);
 
-function boundedCorrection(q, joints, bounds, jacobian, error) {
+function boundedCorrection(q, joints, bounds, jacobian, error, damping) {
   let columns = jacobian,
-    delta = dampedStep(columns, error, 0.012),
+    delta = dampedStep(columns, error, damping),
     atLimit = false;
   // A joint at a speed or travel bound can still move back from that bound.
   // Recompute the correction on the remaining bearings for an outward request.
@@ -36,11 +36,11 @@ function boundedCorrection(q, joints, bounds, jacobian, error) {
       if (q[i] <= joints[i].min + 1e-7 || q[i] >= joints[i].max - 1e-7) atLimit = true;
     }
     if (!changed) break;
-    delta = dampedStep(columns, error, 0.012);
+    delta = dampedStep(columns, error, damping);
   }
   if (!delta) return null;
   // Scale all joint increments together up to the first bound. Independent
-  // clipping changes the optical motion's direction near a singularity.
+  // clipping changes the tool's direction near a singularity.
   const degrees = delta.map(radToDeg);
   let step = 1;
   for (let i = 0; i < degrees.length; i++) {
@@ -54,8 +54,8 @@ function boundedCorrection(q, joints, bounds, jacobian, error) {
   };
 }
 
-// Resolved-rate control follows the actual optical centre. Only the current
-// joint branch is used; holding a key never starts a distant IK solution.
+// Resolved-rate control follows the selected tool centre (camera or boots).
+// Only the current joint branch is used, including near a singularity.
 export function servoStep(
   forward,
   joints,
@@ -70,7 +70,7 @@ export function servoStep(
     scale = fine ? 0.2 : 1;
   const unit = (k) => (Number.isFinite(axes?.[k]) ? clamp(axes[k], -1, 1) : 0);
   // Optical coordinates look down -Z. The launch installation frame has its
-  // longitudinal axis along +Y and +Z outward; rotations pivot about the eye.
+  // longitudinal axis along +Y and +Z outward.
   const linear = referenceBasis
     ? new Vector3(unit('right'), unit('forward'), unit('up'))
     : new Vector3(unit('right'), unit('up'), -unit('forward'));
@@ -104,9 +104,9 @@ export function servoStep(
   }));
   let atLimit = false,
     fallback = null;
-  // Only shorten the command if a joint actually saturated. Select a shorter
-  // motion on the requested optical axis before accepting off-axis drift.
-  for (const gain of [1, 0.5, 0.25, 0.125]) {
+  // Prefer a slower motion on the requested axis over lateral drift. Small
+  // gains keep a nearly straight arm steerable at the joint speed bound.
+  for (let gain = 1; gain >= 1 / 32; gain *= 0.5) {
     const target = p0.clone().addScaledVector(displacement, gain),
       attitude = r0.clone().slerp(finalAttitude, gain);
     let q = start,
@@ -125,7 +125,16 @@ export function servoStep(
           const frame = forward(next);
           return difference(p, r, position(frame), rotation(frame)).map((x) => x / degToRad(eps));
         });
-      const correction = boundedCorrection(q, joints, bounds, columns, error);
+      // Damp the first step. For a residual on a weak axis reduce damping;
+      // the same speed/travel bounds still apply to the *whole* correction.
+      const correction = boundedCorrection(
+        q,
+        joints,
+        bounds,
+        columns,
+        error,
+        iteration ? 0.002 : 0.012
+      );
       if (!correction) break;
       constrained ||= correction.constrained;
       atLimit ||= correction.atLimit;
@@ -136,9 +145,11 @@ export function servoStep(
     const got = difference(p0, r0, position(here), rotation(here));
     const fraction = got.reduce((sum, v, i) => sum + v * want[i], 0) / size;
     const drift = norm2(got.map((v, i) => v - fraction * want[i])) / size;
-    if (fraction >= 0.1 && drift <= (0.22 * fraction + 0.015) ** 2) {
+    // Measure error relative to actual progress. A fixed allowance proportional
+    // to the full command would permit large sideways drift at low gain.
+    if (fraction >= 0.025 && fraction <= 1.01 && drift <= (0.01 * fraction) ** 2) {
       fallback ||= q;
-      if (drift <= (0.02 * fraction + 0.002) ** 2) return { angles: q, moved: true };
+      if (drift <= (0.0035 * fraction) ** 2) return { angles: q, moved: true };
     }
     if (!constrained || q === start) break;
   }

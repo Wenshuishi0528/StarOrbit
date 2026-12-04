@@ -542,7 +542,7 @@ export function createArmExercise(rig, saved, colliders) {
   }
   // Sweep large slider jumps too. A thin solar panel must not be crossed
   // merely because two consecutive pointer events supplied distant angles.
-  function move(next) {
+  function move(next, checkRider) {
     if (transfer || rig.canMove?.() === false) return false;
     const from = angles,
       to = next.map((v, i) => clamp(v, rig.joints[i].min, rig.joints[i].max));
@@ -551,10 +551,11 @@ export function createArmExercise(rig, saved, colliders) {
     for (let step = 1; step <= steps; step++) {
       const at = from.map((n, i) => n + ((to[i] - n) * step) / steps);
       putArmPose(rig, at);
-      blockedMesh = obstruction();
+      blockedMesh = obstruction() || checkRider?.(step, steps) || null;
       if (blockedMesh) {
+        if (checkRider) angles = from;
         putArmPose(rig, angles);
-        rig.recordManualMove?.(from, angles);
+        if (!checkRider) rig.recordManualMove?.(from, angles);
         return false;
       }
       angles = at;

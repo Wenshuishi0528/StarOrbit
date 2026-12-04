@@ -97,7 +97,7 @@ export function combinedKinematics(large, small, coupler, supportMatrix) {
   }
   return { forward, solve, jacobian };
 }
-export function pairedSweep(large, small, from, to, commit = false, step = 1.2) {
+export function pairedSweep(large, small, from, to, commit = false, step = 1.2, checkRider) {
   for (const q of [from, to]) {
     if (q?.length !== 14) return large.rig.joints[0].node;
     const limit =
@@ -116,11 +116,13 @@ export function pairedSweep(large, small, from, to, commit = false, step = 1.2) 
   for (let k = 1; k <= n; k++) {
     const q = from.map((x, i) => x + ((to[i] - x) * k) / n);
     set(q);
-    hit = large.task.obstruction();
+    hit = large.task.obstruction() || checkRider?.(k, n) || null;
     if (hit) break;
     last = q;
   }
-  set(commit ? last : initial);
+  // The final accepted sample has already placed both articulated rigs.
+  if (!commit || (hit && checkRider)) set(initial);
+  else if (hit) set(last);
   return hit;
 }
 export function pairRoute(large, small, kin, target, goalHint, authored) {

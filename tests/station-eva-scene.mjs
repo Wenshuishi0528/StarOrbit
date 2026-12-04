@@ -13,6 +13,7 @@ import {
 } from '../src/station-eva-environment.js';
 import { articulateEvaHatch } from '../src/station-eva-hatch.js';
 import { createEvaActor } from '../src/station-eva-actor.js';
+import { EVA_JETS, evaPodCenter } from '../src/station-eva-rcs.js';
 import { createArmExercise, readArmRig, stationObstacles } from '../src/station-arm-rig.js';
 import { createStationArmOperations } from '../src/station-arm-operations.js';
 import { createEvaMotion } from '../src/station-eva-motion.js';
@@ -44,7 +45,7 @@ for (const row of layout.instances) {
 }
 model.updateMatrixWorld(true);
 const sites = hatchLocations(groups, types);
-assert.equal(sites[0].type, 'WT');
+assert.equal(sites[0].type, 'TH');
 assert.equal(sites.filter((s) => s.type === 'SZ').length, 3);
 const crew = createEvaActor(suit, model);
 assert(!model.getObjectByName('EVA_FOOT_RESTRAINT'));
@@ -125,6 +126,11 @@ operations.state('TH');
   const workspace = {
     evaEnd: (id) => operations.evaEnd(id),
     prepareEva: (id) => operations.prepareEva(id),
+    driveEva: (...args) => operations.driveEva(...args),
+    pairEva: (large, small, separate) =>
+      operations.command(large, separate ? 'separate' : 'assemble', small),
+    pauseEvaPair: (pause) => (pause ? operations.stop() : operations.resume()),
+    evaPairState: (id) => operations.state(id),
     tickEva: (dt) => operations.tick(dt),
     saveEva: () => savedArm.push(operations.busy),
   };
@@ -186,6 +192,9 @@ operations.state('TH');
   assert(session.selectSupport('TH').ok);
   assert(session.command('exit').ok);
   session.tick(15);
+  assert.equal(session.read().mode, 'holding');
+  session.command('release-rail');
+  session.tick(12);
   session.input({ up: 1 });
   session.tick(0.9);
   session.input({});
@@ -207,6 +216,8 @@ operations.state('TH');
   assert(await session.open('TH_WENTIAN'));
   assert(session.selectSupport('TH').ok);
   assert(session.command('exit').ok);
+  session.tick(12);
+  session.command('release-rail');
   session.tick(12);
   assert(session.command('install-foot').ok);
   session.tick(0.1);
@@ -235,6 +246,61 @@ operations.state('TH');
   assert(operations.busy);
   session.close();
   for (let i = 0; i < 300 && operations.busy; i++) operations.tick(0.25);
+  // Default Tianhe sortie, including all workbench/session ownership changes.
+  // The support is the real small-arm tip after joining, even if TH was selected.
+  finishWork('TH', 'park');
+  assert(await session.open());
+  assert.equal(session.read().hatchId, 'TH');
+  assert(session.command('pair').ok);
+  assert(!session.command('exit').ok && !session.selectHatch('TH_WENTIAN').ok);
+  assert(session.command('pause-pair').ok);
+  session.tick(1);
+  assert(session.read().pairing.paused);
+  assert(session.command('pause-pair').ok);
+  function until(predicate) {
+    for (let i = 0; i < 2400; i++) {
+      const s = session.read();
+      assert(!s.reason, s.reason);
+      if (predicate(s)) return s;
+      session.tick(0.3);
+    }
+    assert.fail(JSON.stringify(session.read()));
+  }
+  assert.equal(until((s) => !s.pairing).supportId, 'TH_WENTIAN');
+  assert(session.command('exit').ok);
+  until((s) => s.mode === 'holding');
+  session.command('release-rail');
+  until((s) => s.mode === 'free');
+  assert(!session.command('pair').ok);
+  assert(session.command('approach-foot').ok);
+  until((s) => s.canLock);
+  assert(session.command('dock-foot').ok);
+  const locked = until((s) => s.canRide);
+  assert(!session.command('remove-foot').ok);
+  session.input({ armRoll: 1, group: 'both' });
+  session.tick(0.05);
+  session.input({});
+  const turned = session.read();
+  assert(turned.canRide && !turned.reason && !turned.rcs);
+  assert(
+    new Vector3()
+      .fromArray(turned.hatchVector)
+      .distanceTo(new Vector3().fromArray(locked.hatchVector)) < 0.001
+  );
+  assert(Math.hypot(...turned.angularVelocity) > 0.1);
+  assert(session.command('leave-foot').ok);
+  assert(!session.command('remove-foot').ok);
+  until((s) => s.canRemoveFoot);
+  assert(session.command('remove-foot').ok);
+  assert(session.command('return').ok);
+  until((s) => s.mode === 'inside');
+  session.tick(1);
+  assert(session.command('pair').ok);
+  assert.equal(until((s) => !s.pairing).supports.length, 2);
+  session.close();
+  finishWork('TH', 'park');
+  finishWork('TH_WENTIAN', 'park');
+  finishWork('TH', 'deploy');
 }
 assert(!operations.busy && !operations.reason);
 const worn = createEvaActor(suit, live);
@@ -413,6 +479,66 @@ assert.equal(model.getObjectByName('EVA_FOOT_RESTRAINT'), crew.restraint);
 assert(attached.equals(tip.clone().multiply(crew.offset)));
 crew.placeRestraint(null);
 assert(!model.getObjectByName('EVA_FOOT_RESTRAINT'));
+// Measure the rendered model including latches and gloves, not just the
+// body proxies. Use the rotated host to catch misplaced scale/pose origins.
+{
+  const pose = createEvaMotion({ hatchFrame: () => tip }).state();
+  const plumes = crew.suit.getObjectByName('EVA_RCS_PLUMES');
+  const p = new Vector3(),
+    local = new Matrix4();
+  for (const mode of ['exiting', 'entering']) {
+    for (let sample = 0; sample <= 32; sample++) {
+      crew.update({ ...pose, mode }, 0.25);
+      crew.suit.updateWorldMatrix(true, true);
+      const inverse = crew.suit.matrixWorld.clone().invert();
+      let radiusSq = 0;
+      crew.suit.traverseVisible((mesh) => {
+        if (!mesh.isMesh) return;
+        local.multiplyMatrices(inverse, mesh.matrixWorld);
+        const vertices = mesh.geometry.attributes.position;
+        for (let i = 0; i < vertices.count; i++) {
+          p.fromBufferAttribute(vertices, i).applyMatrix4(local);
+          radiusSq = Math.max(radiusSq, p.x * p.x + p.z * p.z);
+        }
+      });
+      assert(Math.sqrt(radiusSq) < 0.425, 'Folded suit must clear the Tianhe hatch');
+    }
+  }
+  const firing = { ...pose, mode: 'free', rcs: true, jets: EVA_JETS.map(() => 0.1) };
+  for (const backpack of [0, 0.5, 1]) {
+    crew.update({ ...firing, backpack }, 0.3);
+    assert.equal(plumes.count, backpack === 1 ? EVA_JETS.length : 0);
+    for (const side of [-1, 1]) {
+      const pod = crew.suit.getObjectByName(side > 0 ? 'EVA_PACK_L' : 'EVA_PACK_R');
+      assert(pod.position.distanceTo(evaPodCenter(side, backpack)) < 1e-7);
+    }
+  }
+  crew.suit.updateWorldMatrix(true, true);
+  const frame = crew.suit.matrixWorld.clone().invert();
+  EVA_JETS.forEach(({ origin, exhaust }, i) => {
+    const nozzle = crew.suit.getObjectByName('EVA_JET_' + String(i).padStart(2, '0'));
+    local.multiplyMatrices(frame, nozzle.matrixWorld);
+    assert(p.setFromMatrixPosition(local).distanceTo(origin) < 1e-6);
+    assert(p.set(0, 1, 0).transformDirection(local).distanceTo(exhaust) < 1e-6);
+    plumes.getMatrixAt(i, local);
+    assert(p.setFromMatrixPosition(local).distanceTo(origin) < 1e-7);
+    assert(p.set(0, 1, 0).transformDirection(local).distanceTo(exhaust) < 1e-7);
+  });
+  crew.update({ ...firing, backpack: 1, rcs: false }, 0.3);
+  assert(!plumes.visible);
+  crew.update({ ...firing, backpack: 1, mode: 'on-foot' }, 0.3);
+  assert(!plumes.visible);
+  for (const hand of ['L', 'R']) {
+    const boot = crew.suit.getObjectByName('EVA_BOOT_' + hand);
+    const original = suit.scene.getObjectByName(boot.name);
+    assert(
+      crew.suit
+        .worldToLocal(boot.getWorldPosition(p))
+        .distanceTo(original.getWorldPosition(new Vector3())) < 1e-6,
+      'Soles stay at the measured restraint anchors'
+    );
+  }
+}
 crew.dispose();
 assert(!model.getObjectByName('StationEvaCrew'));
 console.log(

@@ -53,7 +53,7 @@ export function hatchLocations(groups, types) {
     });
   }
   return sites.sort(
-    (a, b) => ['WT', 'TH', 'SZ'].indexOf(a.type) - ['WT', 'TH', 'SZ'].indexOf(b.type)
+    (a, b) => ['TH', 'WT', 'SZ'].indexOf(a.type) - ['TH', 'WT', 'SZ'].indexOf(b.type)
   );
 }
 export function nativeFrameToMetres(model, object, local = new Matrix4()) {

@@ -1,6 +1,119 @@
 import assert from 'node:assert/strict';
 import { Matrix4, Vector3 } from 'three';
 import { createEvaMotion } from '../src/station-eva-motion.js';
+import {
+  EVA_COM,
+  EVA_JETS,
+  EVA_INERTIA_PER_MASS,
+  allocateEvaJets,
+} from '../src/station-eva-rcs.js';
+
+// Reconstruct the force and torque independently from the actual nozzle
+// locations and exhaust directions used to render the suit.
+function checkJets(levels, expectedA, expectedAlpha) {
+  const force = new Vector3(),
+    torque = new Vector3();
+  for (const [i, jet] of EVA_JETS.entries()) {
+    assert(levels[i] >= 0 && levels[i] <= 1);
+    const f = jet.exhaust.clone().multiplyScalar(-levels[i]);
+    force.add(f);
+    torque.add(jet.origin.clone().sub(EVA_COM).cross(f));
+  }
+  assert(force.distanceTo(expectedA) < 1e-9);
+  assert(torque.divideScalar(EVA_INERTIA_PER_MASS).distanceTo(expectedAlpha) < 1e-9);
+}
+for (const x of [-1, 0, 1])
+  for (const y of [-1, 0, 1])
+    for (const z of [-1, 0, 1]) {
+      const a = new Vector3(x, y, z).setLength(0.67);
+      const alpha = new Vector3(z, x, -y).setLength(1.5);
+      for (const [linear, angular] of [
+        [a, new Vector3()],
+        [new Vector3(), alpha],
+        [a, alpha],
+      ]) {
+        const levels = [];
+        assert.equal(allocateEvaJets(linear, angular, levels), 1);
+        checkJets(levels, linear, angular);
+      }
+    }
+{
+  // A request beyond the envelope is limited uniformly, never axis-clipped.
+  const a = new Vector3(3, -4, 6),
+    alpha = new Vector3(-6, 7, 5),
+    levels = [];
+  const scale = allocateEvaJets(a, alpha, levels);
+  assert(scale < 1 && Math.max(...levels) === 1);
+  checkJets(levels, a.multiplyScalar(scale), alpha.multiplyScalar(scale));
+}
+
+for (const fps of [30, 60, 144]) {
+  const flight = createEvaMotion({
+    hatchFrame: () => new Matrix4().makeRotationZ(0.53).setPosition(2, -3, 1),
+  });
+  function fly(seconds, input) {
+    let s = flight.state();
+    for (let i = 0; i < seconds * fps; i++) {
+      const prev = s;
+      s = flight.step(1 / fps, input);
+      checkJets(
+        s.jets,
+        s.velocity
+          .clone()
+          .sub(prev.velocity)
+          .applyQuaternion(prev.quaternion.clone().invert())
+          .multiplyScalar(fps),
+        s.angularVelocity.clone().sub(prev.angularVelocity).multiplyScalar(fps)
+      );
+    }
+    return s;
+  }
+  assert(!flight.command('toggle-sas').ok);
+  assert(flight.command('exit').ok);
+  const initial = flight.step(12);
+  assert(initial.rcs && initial.sas);
+  const turn = fly(1, { pitch: 1, yaw: 0.8, roll: -0.3 });
+  assert(turn.centre.distanceTo(initial.centre) < 1e-9);
+  assert(turn.position.distanceTo(initial.position) > 0.1, 'Boots move around the COM');
+  const settled = fly(1);
+  assert(settled.angularVelocity.length() === 0 && settled.thrusters === 0);
+  assert(settled.centre.distanceTo(initial.centre) < 1e-9);
+  assert(settled.quaternion.angleTo(initial.quaternion) > 0.4);
+  const translated = fly(1, { right: 0.6, forward: 0.8 });
+  assert(translated.quaternion.angleTo(settled.quaternion) < 1e-7);
+  assert(Math.abs(translated.speed - 0.42) < 1e-9);
+  const coast = fly(1);
+  assert(coast.centre.distanceTo(translated.centre.clone().add(translated.velocity)) < 1e-9);
+  assert(coast.thrusters === 0 && coast.quaternion.angleTo(settled.quaternion) < 1e-7);
+
+  assert(flight.command('toggle-sas').ok);
+  const spin = fly(1, { roll: 1 });
+  const passive = fly(1);
+  assert(passive.thrusters === 0);
+  assert(passive.angularVelocity.equals(spin.angularVelocity));
+  assert(passive.quaternion.angleTo(spin.quaternion) > 0.6);
+  assert(flight.command('toggle-rcs').ok);
+  assert(flight.command('toggle-sas').ok);
+  const off = fly(1, { forward: 1, pitch: -1 });
+  assert(!off.rcs && off.sas && !off.thrusters && !off.backpack);
+  assert(off.angularVelocity.equals(spin.angularVelocity));
+  assert(off.velocity.equals(translated.velocity));
+  assert(flight.command('toggle-rcs').ok);
+  const deploying = fly(0.2);
+  assert(deploying.backpack > 0 && deploying.backpack < 1 && deploying.thrusters === 0);
+  const on = fly(1);
+  assert(on.angularVelocity.length() === 0 && on.velocity.equals(translated.velocity));
+  assert(on.quaternion.angleTo(settled.quaternion) > 1, 'No stale attitude on re-enable');
+  assert(flight.command('toggle-rcs').ok);
+  assert(flight.command('brake').ok);
+  const rest = fly(2);
+  assert(rest.rcs && !rest.braking && !rest.speed && !rest.thrusters);
+  assert(flight.command('toggle-rcs').ok);
+  assert(flight.command('return').ok);
+  assert(!flight.command('toggle-sas').ok);
+  assert(!flight.command('toggle-rcs').ok);
+  assert.equal(flight.step(45).mode, 'inside');
+}
 
 const origin = new Matrix4(),
   foot = new Matrix4().makeTranslation(3.2, 0.72, 0);
@@ -90,11 +203,19 @@ until((s) => {
 assert(eva.command('dock-foot').ok);
 until((s) => s.mode === 'on-foot');
 assert(detours && contact);
+assert(!state().rcs && !state().thrusters);
+assert(!eva.command('toggle-rcs').ok);
 assert(state().position.distanceTo(new Vector3(3.2, 0.72, 0)) < 0.002);
 foot.elements[12] += 0.04;
 eva.step(0.1);
 assert(Math.abs(state().position.x - foot.elements[12]) < 1e-8);
+assert(Math.abs(state().velocity.x - 0.4) < 1e-8);
+foot.multiply(new Matrix4().makeRotationY(0.02));
+eva.step(0.1);
+assert(Math.abs(state().angularVelocity.y - 0.2) < 1e-8);
 assert(eva.command('leave-foot').ok);
+assert(state().departing && state().rcs && !state().braking);
+assert(!eva.command('toggle-rcs').ok && !eva.command('dock-foot').ok);
 until((s) => s.mode === 'free' && s.position.y > 1.29);
 assert.equal(eva.command('enter').reason, 'hatch-out-of-range');
 assert(eva.command('return').ok);
@@ -175,6 +296,34 @@ assert.equal(passage.step(8).mode, 'free');
 obstruction = null;
 assert(passage.command('return').ok);
 assert.equal(passage.step(20).mode, 'inside');
+
+// Neither a release nor Home may detach the rider when there is no
+// clearance to open the side pods or to lift the helmet off the plate.
+{
+  let blocker;
+  const plate = new Matrix4().makeTranslation(0, 0.72, 0);
+  const rider = createEvaMotion({
+    hatchFrame: () => origin,
+    footFrame: () => plate,
+    sweep: (a, b, r, { part }) =>
+      part === blocker && a.distanceTo(b) > 0.1 ? { fraction: 0.5 } : null,
+  });
+  rider.command('exit');
+  rider.step(12);
+  rider.command('dock-foot');
+  const locked = rider.step(1);
+  assert.equal(locked.mode, 'on-foot');
+  for (blocker of ['pack', 'helmet']) {
+    for (const action of ['leave-foot', 'return']) {
+      assert.equal(rider.command(action).reason, 'departure-obstructed');
+      const s = rider.state();
+      assert(s.position.equals(locked.position) && s.mode === 'on-foot' && !s.rcs);
+    }
+  }
+  blocker = null;
+  assert(rider.command('return').ok);
+  assert.equal(rider.step(35).mode, 'inside');
+}
 console.log(
-  'EVA ingress capture, obstructed airlock reversals, inertial controls, swept avoidance, foot locking and automatic return passed.'
+  'EVA jet balance, COM flight, SAS hold, RCS coasting, ingress, swept avoidance, arm rates and automatic return passed.'
 );

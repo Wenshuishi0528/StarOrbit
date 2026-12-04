@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { readArmRig } from '../src/station-arm-rig.js';
 import { VIEW_UNITS_PER_METRE } from '../src/missions.js';
@@ -99,9 +99,8 @@ for (const [type, reverse, combined] of [
       )
     );
   }
-  const directions = ['right', 'up', 'forward', 'pitch', 'yaw', 'roll'].flatMap((key) =>
-    [1, -1].map((sign) => ({ [key]: sign }))
-  );
+  const axes = ['right', 'up', 'forward', 'pitch', 'yaw', 'roll'];
+  const directions = axes.flatMap((key) => [1, -1].map((sign) => ({ [key]: sign })));
   const wrist = medianBatch(() => {
     let moved = 0;
     for (const q of starts)
@@ -110,6 +109,34 @@ for (const [type, reverse, combined] of [
           moved++;
     return { inputs: starts.length * directions.length, moved };
   });
+  // Count usable commands separately from speed: an incorrect direction
+  // should not score better than a safe stop. Measure the achieved twist in
+  // the initial camera frame, with the solver's 0.55 m/rad angular weight.
+  wrist.withinOnePercent = 0;
+  let worstDrift = 0;
+  for (const q of starts)
+    for (const input of directions) {
+      const out = servoStep(k.optical, k.joints, q, input, 0.08, false, undefined, k.columns);
+      if (!out.moved) continue;
+      const m = k.optical(q).invert().multiply(k.optical(out.angles));
+      const r = new Quaternion().setFromRotationMatrix(m).normalize();
+      const omega = new Vector3(r.x, r.y, r.z);
+      omega.setLength(2 * Math.atan2(omega.length(), r.w) * 0.55);
+      const twist = [
+        ...new Vector3().setFromMatrixPosition(m).divideScalar(VIEW_UNITS_PER_METRE).toArray(),
+        ...omega.toArray(),
+      ];
+      const [axis] = Object.keys(input),
+        index = axes.indexOf(axis);
+      const travel = input[axis] * twist[index] * (index % 3 === 2 ? -1 : 1);
+      assert(travel > 0, 'A step must progress along the requested direction');
+      twist[index] = 0;
+      const drift = Math.hypot(...twist) / travel;
+      worstDrift = Math.max(worstDrift, drift);
+      if (drift <= 0.01) wrist.withinOnePercent++;
+    }
+  wrist.worstOffAxisPercent = +(worstDrift * 100).toFixed(3);
+  if (!process.argv[2]) assert.equal(wrist.withinOnePercent, wrist.moved);
   const jobs = starts.slice(0, 5).map((q, i) => {
     const neighbor = starts[(i + 1) % 5];
     return { start: q, goal: k.forward(q.map((value, j) => value + (neighbor[j] - value) * 0.35)) };

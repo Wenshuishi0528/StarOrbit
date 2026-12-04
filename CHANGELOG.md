@@ -1,5 +1,11 @@
 # Changelog / 更新记录
 
+## v1.94 · 2026-12-04
+
+普通版默认打开空间站主页面。从天和节点舱出舱时先抓住扶手，按空格松手。细化飞天航天服与推进背包，加入站体导航球、SAS 稳姿、RCS 开关和肩后驾驶。在同一操作卡连接双臂、选择单臂或组合臂、安装脚板并锁靴。十二个驾驶键支持平移和转向。机械臂接近关节限位时减速，载人动作受阻时撤回该步。[操作说明](使用说明.md#航天员出舱) · [验证](docs/verification.md)
+
+The station is the default home view. EVA starts holding the Tianhe hatch rail. Press Space to let go. The refined suit and propulsion pack share a station-frame navball, SAS, RCS and a shoulder view. Join arms, choose a single or coupled arm, mount the footplate and lock the boots in one panel. All twelve pilot keys work while riding. The arm slows near joint limits and rolls back blocked crew movements.
+
 ## v1.93 · 2026-12-02
 
 从太阳系向外缩放时可打开「全部目录恒星」，离线 HIP 与 Gaia 星表共有 209,257 个去重后的目录对象，另可联网按天区补充。M31、M33 和大小麦哲伦云天区增加 527,707 个独立测光源编号。背景星系在近邻范围使用速度筛选内全部 43,134 条 2MRS 记录，亮度参考近红外 Kₛ 星等。顶部「探索尺度」可直接跳转，恒星常用名、目录编号和星座／星官名称共用可调标注密度。[操作说明](使用说明.md#太阳系视图) · [数据来源](assets/universe/README.md)

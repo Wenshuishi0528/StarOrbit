@@ -10,7 +10,9 @@ import {
 } from './station-eva-environment.js';
 import { articulateEvaHatch } from './station-eva-hatch.js';
 import { createEvaActor } from './station-eva-actor.js';
-import { createEvaMotion } from './station-eva-motion.js';
+import { createEvaMotion, evaBodySpheres } from './station-eva-motion.js';
+import { hatchGrip } from './station-eva-grip.js';
+import { EVA_COM } from './station-eva-rcs.js';
 
 const units = VIEW_UNITS_PER_METRE;
 const pos = (m) => new Vector3().setFromMatrixPosition(m);
@@ -62,6 +64,7 @@ function restore(cam, controls, saved) {
 
 export function createEvaSession(sim, refresh) {
   const { groups, types, model, camera, controls, scene } = sim.api;
+  let grip;
   let sites = [],
     site,
     supportId,
@@ -81,6 +84,8 @@ export function createEvaSession(sim, refresh) {
     request = 0;
   let supports = [],
     supportInstances = [],
+    assembly,
+    pairing = null,
     armUsed = false;
   let pendingInstall = false,
     autoApproach = false,
@@ -113,6 +118,7 @@ export function createEvaSession(sim, refresh) {
         id,
         kind: end.kind,
         combined: end.combined,
+        carrier: end.armIds?.[0],
         deployingForEva: end.deployingForEva,
         available: !!end.available && !end.busy,
         reason: end.reason || null,
@@ -126,6 +132,8 @@ export function createEvaSession(sim, refresh) {
       !pendingClose &&
       !pendingInstall &&
       !working &&
+      !pairing &&
+      !status?.departing &&
       !hardware &&
       (status?.mode === 'inside' || status?.mode === 'free')
     );
@@ -141,15 +149,52 @@ export function createEvaSession(sim, refresh) {
     refresh();
     return ok();
   }
+  // Exactly one camera and job owner. Reconfiguration is only safe with
+  // the crew inside. Use the very same physical job and saved trail as the
+  // workbench, including its checked rendezvous and separation sequence.
+  function pairChoice() {
+    const choice = supports.find((s) => s.id === supportId);
+    if (!choice || !arm?.pairEva) return null;
+    if (choice.combined) return { large: choice.carrier, small: choice.id, separate: true };
+    const parent = (id) => assembly.byId.get(id)?.parentId;
+    const large =
+      choice.kind === 'TH'
+        ? choice
+        : supports.find((s) => s.kind === 'TH' && s.id === parent(choice.id));
+    const small =
+      choice.kind === 'WT'
+        ? choice
+        : supports.find((s) => s.kind === 'WT' && !s.combined && parent(s.id) === large?.id);
+    if (!large || !small || small.combined) return null;
+    return { large: large.id, small: small.id, separate: false };
+  }
+  function pairArms() {
+    const choice = pairChoice();
+    if (!choice || !canSelectSupport() || status.mode !== 'inside' || arm.parking)
+      return failed('arm-busy');
+    const res = arm.pairEva(choice.large, choice.small, choice.separate);
+    reason = res.ok ? null : res.reason;
+    if (res.ok) {
+      armUsed = true;
+      pairing = { ...choice, paused: false, view: viewName };
+      view('external');
+    }
+    refreshSupports();
+    refresh();
+    return res;
+  }
   function controlSite(id) {
     if (!opened) return failed('unavailable');
     const next = sites.find((item) => item.id === id);
-    if (!next || working || (motion && status?.mode !== 'inside')) return failed('airlock-busy');
+    if (!next || pairing || working || (motion && status?.mode !== 'inside'))
+      return failed('airlock-busy');
     removeEquipment();
+    grip?.dispose();
+    grip = null;
     door?.dispose();
     site = next;
     hatchAmount = 0;
-    const layout = describeAssembly(sim.api.state.slots);
+    const layout = (assembly = describeAssembly(sim.api.state.slots));
     const coreId = next.type === 'TH' ? next.id : layout.byId.get(next.id)?.parentId;
     const preferred = next.type === 'WT' ? next.id : coreId;
     const preferredEnd = arm?.evaEnd(preferred)?.id;
@@ -174,7 +219,13 @@ export function createEvaSession(sim, refresh) {
     // The suit and detachable restraint are separate from the permanent station.
     obstacles = createEvaObstacles(model, groups, site);
     door = articulateEvaHatch(site);
-    motion = createEvaMotion({ hatchFrame, footFrame, sweep: obstacles.sweep });
+    grip = hatchGrip(actor, site.type, hatchFrame());
+    motion = createEvaMotion({
+      hatchFrame,
+      footFrame,
+      gripHeight: grip.height,
+      sweep: obstacles.sweep,
+    });
     status = motion.state();
     reason = null;
     pendingClose = false;
@@ -250,11 +301,15 @@ export function createEvaSession(sim, refresh) {
   }
   function teardown() {
     removeEquipment();
+    if (pairing) arm?.pauseEvaPair(true);
+    pairing = null;
     if (armUsed) arm?.saveEva();
     armUsed = false;
     supportInstances = [];
     supports = [];
     supportId = null;
+    grip?.dispose();
+    grip = null;
     door?.dispose();
     actor?.dispose();
     light?.removeFromParent();
@@ -305,7 +360,7 @@ export function createEvaSession(sim, refresh) {
     return result.reason || 'arm-busy';
   }
   function installFoot(approach) {
-    if (!opened || status.mode !== 'free') return failed('unavailable');
+    if (!opened || status.mode !== 'free' || status.departing) return failed('unavailable');
     if (hardware && install >= 1) return approach ? command('approach-foot') : ok();
     if (pendingInstall || hardware) {
       autoApproach ||= approach;
@@ -322,6 +377,10 @@ export function createEvaSession(sim, refresh) {
     }
     armUsed = pendingInstall = true;
     autoApproach = approach;
+    if (approach) {
+      motion.command('brake');
+      status = motion.state();
+    }
     reason = null;
     working = !!arm.evaEnd(supportId)?.deployingForEva;
     refreshSupports();
@@ -330,11 +389,34 @@ export function createEvaSession(sim, refresh) {
   }
   function command(action) {
     if (!opened || !motion) return failed('unavailable');
+    if (action === 'workbench') {
+      if (status.mode !== 'inside' || working) return failed('arm-busy');
+      const id = pairing?.large || supportId;
+      teardown();
+      return sim.stationArms.open(id).then((open) => (open ? ok() : failed('unavailable')));
+    }
+    if (action === 'pair') return pairArms();
+    if (pairing) {
+      if (action !== 'pause-pair') return failed('arm-busy');
+      pairing.paused = !pairing.paused;
+      arm.pauseEvaPair(pairing.paused);
+      refresh();
+      return ok();
+    }
+    if (action === 'remove-foot') {
+      if (!canRemoveFoot()) return failed('arm-busy');
+      removeEquipment();
+      refreshSupports();
+      reason = null;
+      refresh();
+      return ok();
+    }
     if (action === 'install-foot' || (action === 'approach-foot' && (!hardware || install < 1)))
       return installFoot(action === 'approach-foot');
     const result = motion.command(action);
     if (result.ok) {
       if (action === 'return' || action === 'enter') autoApproach = pendingInstall = false;
+      if (action === 'brake') autoApproach = false;
       if (action === 'exit' || action === 'brake') pendingClose = false;
     }
     status = motion.state();
@@ -343,7 +425,7 @@ export function createEvaSession(sim, refresh) {
     return result;
   }
   function view(id) {
-    if (!['follow', 'helmet', 'external'].includes(id)) return;
+    if (!['follow', 'chase', 'helmet', 'external'].includes(id)) return;
     viewName = id;
     refocus = true;
     priorTarget = null;
@@ -354,25 +436,68 @@ export function createEvaSession(sim, refresh) {
     if (!status || status.mode === 'inside') return hatchFrame();
     return new Matrix4().makeRotationFromQuaternion(status.quaternion).setPosition(status.position);
   }
+  // Pick a clear three-quarter view on arrival. The camera used to stay
+  // on the hatch side of the astronaut even with a boom in front of the visor.
+  function portraitEye(frame) {
+    const face = new Vector3(0, 1.6, 0.1).applyMatrix4(frame);
+    const chest = EVA_COM.clone().applyMatrix4(frame);
+    const preferred = new Vector3(1.65, 1.91, 3.65);
+    for (const elevation of [1.91, 3.2]) {
+      for (const azimuth of [0.42, -0.42, 0, 1, -1, 1.6, -1.6, 2.5, -2.5]) {
+        const eye = new Vector3(4 * Math.sin(azimuth), elevation, 4 * Math.cos(azimuth));
+        const end = eye.clone().applyMatrix4(frame);
+        if (!obstacles.sweep(face, end, 0.19) && !obstacles.sweep(chest, end, 0.23)) return eye;
+      }
+    }
+    return preferred;
+  }
   function updateCamera() {
     if (!opened || !site) return;
     const current = astronautFrame(),
       isInside = status.mode === 'inside';
     const world = (p) => model.localToWorld(p.applyMatrix4(current).multiplyScalar(units));
-    const target = world(new Vector3(0, isInside ? 0.18 : 0.98, 0));
-    if (viewName === 'helmet' && !isInside) {
-      camera.position.copy(world(new Vector3(0, 1.59, 0.18)));
-      controls.target.copy(world(new Vector3(0, 1.59, 3)));
+    const target = world(isInside ? new Vector3(0, 0.18, 0) : EVA_COM.clone());
+    const chase =
+      viewName === 'chase' && !['inside', 'holding', 'exiting', 'entering'].includes(status.mode);
+    if ((viewName === 'helmet' && !isInside) || chase) {
+      const anchor = new Vector3(0, 1.59, 0.18);
+      let eye = anchor.clone(),
+        aim = new Vector3(0, 1.59, 3);
+      if (chase) {
+        eye.set(-0.68, 1.7, -3.6);
+        aim.set(-0.3, 1.16, 0.9);
+        const hit = obstacles.sweep(
+          anchor.clone().applyMatrix4(current),
+          eye.clone().applyMatrix4(current),
+          0.12
+        );
+        if (hit) eye.lerp(anchor, 1 - Math.max(0, hit.fraction - 0.03));
+        // Fall back to helmet view when there is no room behind the pack.
+        if (eye.distanceTo(anchor) < 0.95) {
+          eye.copy(anchor);
+          aim.set(0, 1.59, 3);
+        }
+      }
+      actor.suit.visible = chase && !eye.equals(anchor);
+      camera.position.copy(world(eye));
+      controls.target.copy(world(aim));
       camera.up
         .copy(world(new Vector3(0, 2.59, 0.18)))
-        .sub(camera.position)
+        .sub(world(anchor))
         .normalize();
       camera.lookAt(controls.target);
       controls.enabled = false;
     } else {
+      actor.suit.visible = !isInside;
       controls.enabled = true;
       if (refocus || !priorTarget) {
-        const eye = viewName === 'external' ? new Vector3(4.5, 6, 8) : new Vector3(1.55, 2.25, 3.5);
+        const eye = pairing
+          ? new Vector3(12, 21, 15)
+          : viewName === 'external'
+            ? new Vector3(4.5, 6, 8)
+            : !isInside
+              ? portraitEye(current)
+              : new Vector3(1.55, 2.25, 3.5);
         camera.position.copy(world(eye));
         controls.target.copy(target);
         camera.up
@@ -397,9 +522,9 @@ export function createEvaSession(sim, refresh) {
     camera.updateProjectionMatrix();
     light.position.copy(camera.position).add(camera.up);
     light.target.position.copy(target);
-    actor.suit.visible = !isInside && viewName !== 'helmet';
   }
   function payloadObstruction(before, after) {
+    obstacles.refresh();
     const toLocal = model.matrixWorld.clone().invert();
     function feet(matrix) {
       const m = toLocal.clone().multiply(matrix),
@@ -411,14 +536,10 @@ export function createEvaSession(sim, refresh) {
     }
     const a = feet(before),
       b = feet(after);
-    for (const [part, height, r] of [
-      ['boots', 0.29, 0.22],
-      ['body', 0.89, 0.34],
-      ['helmet', 1.47, 0.29],
-    ]) {
+    for (const [part, height, r, x = 0, z = 0] of evaBodySpheres(status.backpack)) {
       const hit = obstacles.sweep(
-        new Vector3(0, height, 0).applyMatrix4(a),
-        new Vector3(0, height, 0).applyMatrix4(b),
+        new Vector3(x, height, z).applyMatrix4(a),
+        new Vector3(x, height, z).applyMatrix4(b),
         r,
         { part, passage: 'foot' }
       );
@@ -432,7 +553,30 @@ export function createEvaSession(sim, refresh) {
       teardown();
       return;
     }
-    if (working && arm) {
+    if (pairing) {
+      if (!pairing.paused) arm.tickEva(dt);
+      const state = arm.evaPairState(pairing.large);
+      pairing.phase = state.phase;
+      pairing.paused = state.paused;
+      pairing.degrees = state.wingDegrees;
+      if (!state.busy) {
+        reason = state.reason || null;
+        supportId = arm.evaEnd(pairing.large)?.id || pairing.small;
+        viewName = pairing.view;
+        refocus = true;
+        pairing = null;
+        refreshSupports();
+        // Coupling changes the parentage of the small arm and adapter.
+        obstacles = createEvaObstacles(model, groups, site);
+        motion = createEvaMotion({
+          hatchFrame,
+          footFrame,
+          gripHeight: grip.height,
+          sweep: obstacles.sweep,
+        });
+        status = motion.state();
+      }
+    } else if (working && arm) {
       if (arm.evaEnd(supportId)?.deployingForEva) arm.tickEva(dt);
       working = !!arm.evaEnd(supportId)?.deployingForEva;
       obstacles.refresh();
@@ -468,19 +612,41 @@ export function createEvaSession(sim, refresh) {
     }
     if (hardware) {
       let movedFoot = false;
-      if (status.mode === 'on-foot' && (axes.armRight || axes.armUp || axes.armForward)) {
+      if (
+        status.mode === 'on-foot' &&
+        (axes.armRight ||
+          axes.armUp ||
+          axes.armForward ||
+          axes.armPitch ||
+          axes.armYaw ||
+          axes.armRoll)
+      ) {
         const res = arm.driveEva(
           supportId,
-          { right: axes.armRight, up: axes.armUp, forward: axes.armForward },
+          {
+            right: axes.armRight,
+            up: axes.armUp,
+            forward: axes.armForward,
+            pitch: axes.armPitch,
+            yaw: axes.armYaw,
+            roll: axes.armRoll,
+          },
           dt,
-          { fine: axes.fine, payloadObstruction }
+          {
+            fine: axes.fine,
+            group: axes.group,
+            bootOffset: actor.offsetFor(mountedEnd.kind),
+            payloadObstruction,
+          }
         );
         if (res.moved) {
           reason = null;
-          obstacles.refresh();
           movedFoot = true;
         }
-        if (!res.ok) reason = res.reason;
+        if (!res.ok) {
+          obstacles.refresh();
+          reason = res.reason;
+        }
       }
       const tip = nativeFrameToMetres(model, mountedTip);
       const placing = install < 1;
@@ -498,12 +664,20 @@ export function createEvaSession(sim, refresh) {
     hatchAmount = clamp(hatchAmount + (openDoor ? 1 : -1) * dt * 1.8, 0, 1);
     door.set(hatchAmount * hatchAmount * (3 - 2 * hatchAmount));
     if (before !== 'exiting' || hatchAmount === 1) status = motion.step(dt, axes);
+    if (
+      before !== status.mode &&
+      ((viewName === 'follow' &&
+        (status.mode === 'on-foot' ||
+          (status.mode === 'free' && (status.lockReady || before === 'exiting')))) ||
+        (viewName === 'chase' && status.mode === 'entering'))
+    )
+      refocus = true;
     if (before !== 'inside' && status.mode === 'inside') {
       removeEquipment();
-      if (viewName === 'helmet') refocus = true;
+      refocus = true;
       refreshSupports();
     }
-    if (status.mode === 'inside' && armUsed && !working) {
+    if (status.mode === 'inside' && armUsed && !working && !pairing) {
       arm?.saveEva();
       armUsed = false;
     }
@@ -512,10 +686,15 @@ export function createEvaSession(sim, refresh) {
       teardown();
       return;
     }
+    grip.restore();
     actor.update(status, dt);
+    grip.pose(status);
     updateCamera();
     sim.render();
     refresh();
+  }
+  function canRemoveFoot() {
+    return !!(footFrame() && status?.mode === 'free' && !status.departing && !autoApproach);
   }
   function read() {
     const available = opened && !!supports.find((s) => s.id === supportId)?.available;
@@ -532,6 +711,20 @@ export function createEvaSession(sim, refresh) {
       supportId,
       canSelectSupport: canSelectSupport(),
       armMoving: working,
+      pairing: pairing && { ...pairing },
+      pair: pairChoice(),
+      canRemoveFoot: canRemoveFoot(),
+      departing: !!status?.departing,
+      sas: !!status?.sas,
+      rcs: !!status?.rcs,
+      braking: !!status?.braking,
+      quaternion: status?.quaternion.toArray(),
+      velocity: status?.velocity.toArray(),
+      angularVelocity: status?.angularVelocity.toArray(),
+      targetFoot:
+        !!foot && ['free', 'approaching-foot'].includes(status?.mode) && !status?.departing,
+      hatchVector: status && end ? pos(end).sub(status.position).toArray() : null,
+      footVector: status && foot ? pos(foot).sub(status.position).toArray() : null,
       view: viewName,
       backpack: status?.backpack || 0,
       packTarget: status?.packTarget || 0,
@@ -546,7 +739,7 @@ export function createEvaSession(sim, refresh) {
       canExit:
         status?.mode === 'inside' ||
         (status?.mode === 'entering' && status.reason === 'airlock-obstructed'),
-      canEnter: status?.mode === 'free' && status.atHatch,
+      canEnter: status?.mode === 'holding' || (status?.mode === 'free' && status.atHatch),
       canLock: status?.mode === 'free' && !!status.lockReady,
       canApproach: available && status?.mode === 'free',
       canRide: status?.mode === 'on-foot',

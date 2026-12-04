@@ -6,7 +6,7 @@
 
 [**Launch in your browser**](https://wenshuishi0528.github.io/StarOrbit/) · [Download a published portable release](https://github.com/Wenshuishi0528/StarOrbit/releases/latest) · [User manual (Chinese)](使用说明.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
-**Author: Wenshuishi · Current source: v1.93 · Original content: [CC BY-NC 4.0](LICENSING.md)**
+**Author: Wenshuishi · Current source: v1.94 · Original content: [CC BY-NC 4.0](LICENSING.md)**
 
 From the Solar System, use **Explore scales** to jump to the stellar neighbourhood, Milky Way and extragalactic surveys. In **View settings**, turn on **All catalog stars** for a denser measured star field. Use **Label density** to choose how many names appear. [Universe atlas and data sources](assets/universe/README.md)
 
@@ -28,7 +28,7 @@ The lunar observatory combines topocentric phases and libration, rise/set planni
 
 ## Get started
 
-1. Open the [online edition](https://wenshuishi0528.github.io/StarOrbit/). The standard edition opens on the Solar System. Use **Explore scales** for stars and galaxies, or **Return to orbit** to operate a spacecraft.
+1. Open the [online edition](https://wenshuishi0528.github.io/StarOrbit/). The local standard edition opens in China Space Station follow view. Select **Solar System** to explore stars and galaxies.
 2. Select the China Space Station or Dong Fang Hong 1 in the left sidebar. Drag with the left mouse button to rotate and use the wheel to zoom.
 3. In the orbit and time panel, pause, change the date or adjust playback speed. Compare the readings, ground track and event timeline.
 4. Open the **Xuntian viewfinder** from the right toolbar. Search for a star, deep-sky target or city, compose the view and save a photo. On narrow screens, open **Tools** first.
