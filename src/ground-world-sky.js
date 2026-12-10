@@ -4,7 +4,7 @@ import { earthAxes, sunPosition, dot, sunlightFraction } from './orbit.js';
 import { enuFrame, WGS84_A, WGS84_F } from './ground-world-math.js';
 import { solarApparent } from './solar-system.js';
 import { createSharedWorldSky } from './shared-world-sky.js';
-import { photographicSkyBase } from './sky-detail-plan.js';
+import { isArtworkSource, photographicSkyBase } from './sky-detail-plan.js';
 import { createGroundPlanetLayer } from './ground-planets.js';
 import { getLanguage, t } from './i18n.js';
 
@@ -293,8 +293,7 @@ export function createGroundSky({ environment, renderer, id = 'ground-world' }) 
       showArt: settings.photoAnnotations !== false,
       wideField: stargazing
         ? reference === 'dss' ||
-          ((reference === 'recent' || reference === 'hubble') &&
-            settings.referenceBackground === 'dss')
+          (isArtworkSource(reference) && settings.referenceBackground === 'dss')
         : settings.appearance === 'dss',
       showDetail: stargazing ? !!reference : true,
       // A null selection releases this view, keeping the natural eyepiece free

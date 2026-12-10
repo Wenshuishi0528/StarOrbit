@@ -1,4 +1,10 @@
 {
+  "罗曼空间望远镜": "Roman Space Telescope",
+  "视频": "Video",
+  "内置画幅": "Included frame",
+  "罗曼图集": "Roman gallery",
+  "浏览官方全分辨率影像": "Explore at full resolution",
+  "罗曼 WFI 影像仅覆盖已观测的天区。": "Roman WFI images cover the observed fields.",
   "提前移大臂至天顶": "Preposition large arm overhead",
   "大臂须锁在天和天顶，臂端降到舱口上方。请选择「尽量靠近舱口」自动移臂。": "Lock the large arm at Tianhe’s zenith and lower the tip above the hatch. Select Prefer near hatch for automatic positioning.",
   "大臂正在换座至天和天顶，锁定前不会安装脚板。": "Moving to Tianhe’s zenith berth. The footplate waits for the lock.",

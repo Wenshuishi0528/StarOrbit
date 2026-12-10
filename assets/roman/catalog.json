@@ -1,0 +1,222 @@
+[
+  {
+    "id": "abell-3128",
+    "title": "Abell 3128",
+    "titleZh": "阿贝尔 3128 星系团",
+    "aliases": [
+      "Abell 3128",
+      "ACO 3128"
+    ],
+    "sourceUrl": "https://www.stsci.edu/contents/media/images/01M8PR7VW15VN734N59F9GHHET",
+    "rendition": "https://stsci-opo.org/STScI-01M8YEM6DKGDVYNZAXYC0F3DBX.jpg",
+    "dzi": "https://stsci-opo.org/STScI-01M8G3A09A2C9YBP30DJNDAQNK/manifest.dzi",
+    "observed": "26-27 October 2026",
+    "bands": "F062, F106, F146, F158, F213, G150",
+    "instruments": [
+      "WFI"
+    ],
+    "credit": "NASA, Caltech/IPAC, STScI · Robert L. Hurt (Caltech/IPAC), Alyssa Pagan (STScI), Joseph DePasquale (STScI), Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC)",
+    "plate": [
+      4096,
+      2775,
+      31000.0,
+      21000.0,
+      52.649679092104215,
+      -52.591604721498385,
+      15501.92392665285,
+      10499.362564832925,
+      -7.573802472459927e-06,
+      -2.924098705764482e-05,
+      -2.9246650317131086e-05,
+      7.57233589737409e-06,
+      241
+    ]
+  },
+  {
+    "id": "carina",
+    "title": "Carina Nebula",
+    "titleZh": "船底座星云与 Gum 31",
+    "aliases": [
+      "Gum 31",
+      "NGC 3324",
+      "Carina Nebula Complex"
+    ],
+    "sourceUrl": "https://www.stsci.edu/contents/media/images/01M8PNH1R695ME1QFH6XFKF164",
+    "rendition": "https://stsci-opo.org/STScI-01M9127D0NP9VQR3GVYXKY7AYM.jpg",
+    "dzi": "https://stsci-opo.org/STScI-01M8T3MQVVB82KNJ2RBHKEM0ND/manifest.dzi",
+    "observed": "23 October 2026",
+    "bands": "F062, F087, F106, F129, F158, F184, F213",
+    "instruments": [
+      "WFI"
+    ],
+    "credit": "NASA, STScI, Caltech/IPAC · Joseph DePasquale (STScI), Alyssa Pagan (STScI), Robert L. Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)",
+    "plate": [
+      4096,
+      2547,
+      45680.0,
+      28406.0,
+      159.372494353,
+      -58.2054963096,
+      35343.0,
+      13271.0,
+      -5.372322314998e-06,
+      3.00795632989e-05,
+      3.00795632989e-05,
+      5.372322314998e-06,
+      217
+    ]
+  },
+  {
+    "id": "fornax",
+    "title": "Fornax A",
+    "titleZh": "天炉座 A 星系",
+    "aliases": [
+      "NGC 1316",
+      "NGC 1317"
+    ],
+    "sourceUrl": "https://www.stsci.edu/contents/media/images/01M8PPJS9E6ZSF1JZAN96VHMBM",
+    "rendition": "https://stsci-opo.org/STScI-01M90ZZTSTZEH4SZN6SVCJZVN4.jpg",
+    "dzi": "https://stsci-opo.org/STScI-01M89HW1PJ88FH3T7X9EATNR95/manifest.dzi",
+    "observed": "10 November 2026",
+    "bands": "F062, F146, F158, F213",
+    "instruments": [
+      "WFI"
+    ],
+    "credit": "NASA, STScI, Caltech/IPAC · Alyssa Pagan (STScI), Joseph DePasquale (STScI), Robert L. Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)",
+    "plate": [
+      4096,
+      2706,
+      30237.0,
+      19976.0,
+      50.6476631048,
+      -37.1624376742,
+      13275.0,
+      12243.0,
+      -1.663926593774e-05,
+      -2.562765702053e-05,
+      -2.562765702053e-05,
+      1.663926593774e-05,
+      241
+    ]
+  },
+  {
+    "id": "lmc",
+    "title": "LMC Core",
+    "titleZh": "大麦哲伦云中心",
+    "aliases": [
+      "LMC",
+      "Large Magellanic Cloud"
+    ],
+    "sourceUrl": "https://www.stsci.edu/contents/media/images/01M8PM9JKER78TDVV13JWZ9ATC",
+    "rendition": "https://stsci-opo.org/STScI-01M912A0QA0JKBN3A99GAVHWZQ.jpg",
+    "dzi": "https://stsci-opo.org/STScI-01M84PD57MCHYM3B4JF4878WPS/manifest.dzi",
+    "observed": "9-10 November 2026",
+    "bands": "F062, F087, F106, F146, F158, F184, F213",
+    "instruments": [
+      "WFI"
+    ],
+    "credit": "NASA, STScI, Caltech/IPAC · Alyssa Pagan (STScI), Joseph DePasquale (STScI), Robert L. Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC), Rachel Akeson (Caltech/IPAC), Andrea Bellini (STScI)",
+    "plate": [
+      4096,
+      2446,
+      52205.0,
+      31171.0,
+      80.1214985384,
+      -69.4588501401,
+      27988.0,
+      13338.0,
+      -4.070116412649e-06,
+      3.028326481237e-05,
+      3.028326481237e-05,
+      4.070116412649e-06,
+      217
+    ]
+  },
+  {
+    "id": "galactic-center",
+    "title": "Milky Way Core",
+    "titleZh": "银河系中心",
+    "aliases": [
+      "银心",
+      "Galactic Center",
+      "Sagittarius A*"
+    ],
+    "sourceUrl": "https://www.stsci.edu/contents/media/images/01M8PYYY8JHFNCGTSHXPYW0YYF",
+    "rendition": "https://stsci-opo.org/STScI-01M91239P2E7R443PXVB8R7Y3H.jpg",
+    "dzi": "https://stsci-opo.org/STScI-01M8S7KHFSSGZG3Y26GBBRKDS8/manifest.dzi",
+    "observed": "7-8, 12, 19-20 October 2026",
+    "bands": "F062, F106, F158, F184, F213",
+    "instruments": [
+      "WFI"
+    ],
+    "credit": "NASA, STScI, Caltech/IPAC · Alyssa Pagan (STScI), Joseph DePasquale (STScI), Robert L. Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)",
+    "plate": [
+      3617,
+      4000,
+      97501.0,
+      107819.0,
+      269.012781144,
+      -28.4497401326,
+      91817.0,
+      95802.0,
+      1.50757470692e-05,
+      2.657750600817e-05,
+      2.657750600817e-05,
+      -1.50757470692e-05,
+      325
+    ]
+  },
+  {
+    "id": "orion",
+    "title": "Orion Nebula",
+    "titleZh": "猎户座星云 M42",
+    "aliases": [
+      "M42",
+      "NGC 1976"
+    ],
+    "sourceUrl": "https://www.stsci.edu/contents/media/images/01M8PTXZE1G93VD0VKC93WE705",
+    "rendition": "https://stsci-opo.org/STScI-01M912197P56F57W76FA1F75HH.jpg",
+    "dzi": "https://stsci-opo.org/STScI-01M8PTVR3M16AVNEX6S6D1HV45/manifest.dzi",
+    "observed": "8 October 2026",
+    "bands": "F062, F106, F146, F213",
+    "instruments": [
+      "WFI"
+    ],
+    "credit": "NASA, STScI, Caltech/IPAC · Joseph DePasquale (STScI), Robert L. Hurt (Caltech/IPAC), Alyssa Pagan (STScI), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)",
+    "plate": [
+      3918,
+      4096,
+      55320.0,
+      57844.0,
+      83.1479857731,
+      -5.75880723219,
+      42026.0,
+      7729.0,
+      -2.647326714233e-05,
+      1.525805040363e-05,
+      1.525805040363e-05,
+      2.647326714233e-05,
+      341
+    ]
+  },
+  {
+    "id": "beta-carinae",
+    "title": "Beta Carinae",
+    "titleZh": "船底座 β 星（日冕仪视频）",
+    "aliases": [
+      "南船五",
+      "Miaplacidus",
+      "Beta Car",
+      "β Car",
+      "日冕仪"
+    ],
+    "instruments": [
+      "Coronagraph Instrument"
+    ],
+    "sourceUrl": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-successfully-masks-glare-of-nearby-star-beta-carinae/",
+    "video": "observation.mp4",
+    "rendition": "https://assets.science.nasa.gov/content/dam/science/missions/rst/science/first-images/beta-carinae/Coronagraph%20CLIP.mp4",
+    "bands": "Coronagraph",
+    "credit": "NASA, JPL, Caltech/IPAC, STScI · Garreth Ruane (JPL), Joon Seo (JPL), Robert Hurt (Caltech/IPAC)"
+  }
+]

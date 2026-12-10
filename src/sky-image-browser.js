@@ -1,8 +1,8 @@
+import { isArtworkSource } from './sky-detail-plan.js';
 import { t } from './i18n.js';
 import { equatorial } from './environment-math.js';
 import { cameraAxes, lookDirection } from './xuntian-pointing.js';
 import { frameSkyArtwork, pointMainCameraAtSky } from './sky-camera-pointing.js';
-import { applySkyDetailSource } from './sky-detail-controls.js';
 import { mountSkyImageGallery } from './sky-image-gallery.js';
 import { openSkyOfflineDownload } from './sky-offline-controls.js';
 import { WEBB_ARTWORKS } from './webb-gallery.js';
@@ -60,12 +60,12 @@ export function mountSkyImageBrowser(env) {
       sim.dirty = true;
       return true;
     }
-    if (entry.source === 'recent' || entry.source === 'hubble')
+    if (isArtworkSource(entry.source))
       skyDetail.setArtwork(entry.providerId, entry.savedPyramidOrder);
     env.settings.stars = true;
     env.settings.milky = true;
     for (const id of ['showStars', 'showMilky']) $(id).checked = true;
-    applySkyDetailSource(env, entry.source);
+    env.skyDetailControls.setMainSelection(entry.source);
     env.setSkyStyle();
     sim.dirty = true;
     return true;
@@ -99,10 +99,11 @@ export function mountSkyImageBrowser(env) {
   }
 
   // 影像目录在首次浏览时并入哈勃作品，天体资料可以独立打开。
-  let works = WEBB_ARTWORKS;
+  const initialWorks = [...WEBB_ARTWORKS, ...(skyDetail.romanArtworks || [])];
+  let works = initialWorks;
   function loadHubble() {
     return skyDetail.loadHubble().then((archive) => {
-      if (archive && works === WEBB_ARTWORKS) works = [...WEBB_ARTWORKS, ...archive.artworks];
+      if (archive && works === initialWorks) works = [...initialWorks, ...archive.artworks];
       return archive;
     });
   }
@@ -131,7 +132,7 @@ export function mountSkyImageBrowser(env) {
           : env.settings.skyDetailSource;
       browser.open({
         context,
-        source: ['recent', 'hubble'].includes(chosen) ? chosen : undefined,
+        source: isArtworkSource(chosen) ? chosen : undefined,
       });
     };
   }

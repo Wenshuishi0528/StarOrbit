@@ -37,10 +37,10 @@ function summary(record) {
   return [
     t(offlineSourceLabel(record.source)),
     center,
-    record.source === 'webb' || (record.source === 'hubble' && !record.fieldOnly)
+    ['webb', 'roman'].includes(record.source) || (record.source === 'hubble' && !record.fieldOnly)
       ? t('整幅作品')
       : extent,
-    record.source === 'hubble'
+    ['hubble', 'roman'].includes(record.source)
       ? t(
           record.nativeImage
             ? '官方原图（{width} × {height}）'
@@ -58,7 +58,7 @@ function summary(record) {
           height: record.nativeHeight,
         })
       : '',
-    record.source === 'webb' || record.source === 'hubble'
+    ['webb', 'hubble', 'roman'].includes(record.source)
       ? ''
       : t('约 {value} 角秒/像素', {
           value: (
@@ -98,8 +98,7 @@ export function openSkyOfflineDownload(env, initialPlan, { opener = document.act
     opt.value = value;
     select.append(opt);
   }
-  select.hidden =
-    initialPlan.source === 'webb' || initialPlan.source === 'hubble' || !initialPlan.order;
+  select.hidden = ['webb', 'hubble', 'roman'].includes(initialPlan.source) || !initialPlan.order;
   let timer = 0,
     request = 0;
   const save = button('下载离线', async () => {

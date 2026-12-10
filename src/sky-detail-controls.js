@@ -2,6 +2,7 @@ import { t, setText, getLanguage } from './i18n.js';
 import { skyOfflineResourceList } from './sky-offline-controls.js';
 import { getXuntianTarget } from './xuntian-catalog.js';
 import {
+  isArtworkSource,
   normalizeSkyDetailSource,
   normalizeWebbBackground,
   photographicSkyBase,
@@ -11,7 +12,7 @@ import { pointMainCameraAtSky } from './sky-camera-pointing.js';
 import { cameraAxes, lookDirection } from './xuntian-pointing.js';
 
 const $ = (id) => document.getElementById(id);
-const artworkSource = (source) => source === 'recent' || source === 'hubble';
+
 const SOURCE_LABELS = {
   auto: '自动',
   galaxy: '原银河背景',
@@ -20,6 +21,7 @@ const SOURCE_LABELS = {
   panstarrs: 'Pan-STARRS 光学',
   recent: '韦伯红外（JWST）',
   hubble: '哈勃望远镜',
+  roman: '罗曼空间望远镜',
 };
 const SOURCE_NOTES = {
   auto: '自动选择光学巡天和韦伯影像。',
@@ -27,6 +29,7 @@ const SOURCE_NOTES = {
   dss: 'DSS 为历史摄影巡天的光学彩色合成。',
   panstarrs: 'Pan-STARRS 为 i / r / g 光学波段合成，并非全天天区覆盖。',
   recent: '韦伯望远镜拍摄的红外合成影像只覆盖局部天区。',
+  roman: '罗曼 WFI 影像仅覆盖已观测的天区。',
   hubble: '哈勃影像按观测画幅叠加在底图上。',
 };
 export function skyDetailTarget(env) {
@@ -38,7 +41,12 @@ export function skyDetailText(status) {
   const source = normalizeSkyDetailSource(status?.source);
   if (source === 'galaxy') return t('原银河背景 · 沿用当前星空显示');
   if (!status?.enabled) return t('高清星空已关闭');
-  const hasArtwork = source === 'hubble' ? status.hasHubbleTiles : status.hasWebbTiles;
+  const hasArtwork =
+    source === 'roman'
+      ? status.hasRomanTiles
+      : source === 'hubble'
+        ? status.hasHubbleTiles
+        : status.hasWebbTiles;
   const photographic = photographicSkyBase(source, status.webbBackground);
   if (
     status.backgroundOutsideCoverage ||
@@ -48,7 +56,7 @@ export function skyDetailText(status) {
     if (!hasArtwork) return note;
     return skyDetailProgress(status, source) + ' · ' + note;
   }
-  if (artworkSource(source) && status.fallback === 'outside-coverage')
+  if (isArtworkSource(source) && status.fallback === 'outside-coverage')
     return (
       t('此天区没有已定位的作品') +
       ' · ' +
@@ -69,7 +77,7 @@ export function skyDetailText(status) {
       ? t('放大后自动加载高清天区')
       : t('放大后加载 {source}，当前显示原银河背景', { source: t(SOURCE_LABELS[source]) });
   const message =
-    artworkSource(source) && hasArtwork === false && status.ready
+    isArtworkSource(source) && hasArtwork === false && status.ready
       ? t('此天区显示 {source} 底图', { source: t(SOURCE_LABELS[status.webbBackground]) })
       : skyDetailProgress(status, source);
   return status.opticalCoverage === 'partial'
@@ -83,7 +91,7 @@ function skyDetailProgress(status, source) {
 }
 export function updateHubbleCredit(link, status) {
   if (!link) return;
-  const work = status?.sources?.find((p) => p.id.startsWith('hubble-'));
+  const work = status?.sources?.find((p) => p.id.startsWith('hubble-') || p.source === 'roman');
   if (!work) {
     link.hidden = true;
     return;
@@ -143,7 +151,7 @@ export function mountSkyDetailControls(env) {
     return {
       source: finder.source,
       background: finder.background,
-      artworkId: artworkSource(finder.source) ? finder.artworks[finder.source] || null : null,
+      artworkId: isArtworkSource(finder.source) ? finder.artworks[finder.source] || null : null,
       savedPyramidOrder: finder.orders[finder.source],
     };
   }
@@ -151,7 +159,7 @@ export function mountSkyDetailControls(env) {
     finder.source = normalizeSkyDetailSource(source);
     if (options.background !== undefined)
       finder.background = normalizeWebbBackground(options.background);
-    if (artworkSource(finder.source) && options.artworkId !== undefined) {
+    if (isArtworkSource(finder.source) && options.artworkId !== undefined) {
       finder.artworks[finder.source] = options.artworkId;
       finder.orders[finder.source] = options.savedPyramidOrder;
     }
@@ -168,8 +176,9 @@ export function mountSkyDetailControls(env) {
     env.settings.skyDetailSource = source;
     env.settings.skyDetail = source !== 'galaxy';
     env.skyDetail.setSource(source, env.settings.webbBackground);
-    if ($('viewSkyDetail')) $('viewSkyDetail').hidden = source === 'hubble';
-    if ($('xtSkyDetailTarget')) $('xtSkyDetailTarget').hidden = finder.source === 'hubble';
+    if ($('viewSkyDetail')) $('viewSkyDetail').hidden = ['hubble', 'roman'].includes(source);
+    if ($('xtSkyDetailTarget'))
+      $('xtSkyDetailTarget').hidden = ['hubble', 'roman'].includes(finder.source);
     if ($('xtSkyDetailSource')) {
       $('xtSkyDetailSource').value = finder.source;
       $('xtSkyDetailSource').disabled = disabled;
@@ -178,12 +187,12 @@ export function mountSkyDetailControls(env) {
       );
     }
     if ($('xtWebbBackground')) {
-      $('xtWebbBackground').parentElement.hidden = !artworkSource(finder.source);
+      $('xtWebbBackground').parentElement.hidden = !isArtworkSource(finder.source);
       $('xtWebbBackground').disabled = disabled;
       $('xtWebbBackground').value = finder.background;
     }
     for (const select of backgrounds) {
-      select.parentElement.hidden = !artworkSource(source);
+      select.parentElement.hidden = !isArtworkSource(source);
       select.value = env.settings.webbBackground ?? 'galaxy';
       select.disabled = disabled;
     }
@@ -241,6 +250,7 @@ export function mountSkyDetailControls(env) {
   return {
     finderSelection,
     setFinderSelection,
+    setMainSelection: choose,
     update() {
       if (performance.now() - last < 500) return;
       last = performance.now();
@@ -367,11 +377,12 @@ export function skyDetailCaptionLines(status) {
     panstarrs: 'Pan-STARRS i/r/g optical composite',
     recent: 'Webb infrared (JWST)',
     hubble: 'Hubble Space Telescope',
+    roman: 'Nancy Grace Roman Space Telescope',
   };
   const sources = status.sources || [];
   const lines = [
     `Sky imagery selected: ${labels[source]}`,
-    ...(artworkSource(source)
+    ...(isArtworkSource(source)
       ? [`Background selected: ${labels[status.webbBackground || 'galaxy']}`]
       : []),
     ...sources.map((p) => `${[p.id, p.observed, p.credit].filter(Boolean).join(' · ')}`),
@@ -408,7 +419,7 @@ export function paintSkyDetailCaption(canvas, status, bottomInset = 0) {
     size = Math.max(11, Math.round(canvas.width / 120));
   ctx.save();
   ctx.font = `${size}px sans-serif`;
-  if (status?.sources?.some((p) => p.id.startsWith('hubble-'))) {
+  if (status?.sources?.some((p) => p.id.startsWith('hubble-') || p.source === 'roman')) {
     lines = lines.flatMap((line) => {
       const wrapped = [''];
       for (const word of String(line).split(/\s+/)) {

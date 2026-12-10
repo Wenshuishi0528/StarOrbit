@@ -8,7 +8,7 @@ import { equatorial } from './environment-math.js';
 import { galleryCoordinates } from './sky-image-index.js';
 import { skyDetailText, skyDetailCredits } from './sky-detail-controls.js';
 import { openSkyOfflineDownload } from './sky-offline-controls.js';
-import { normalizeWebbBackground } from './sky-detail-plan.js';
+import { ARTWORK_SOURCES, isArtworkSource, normalizeWebbBackground } from './sky-detail-plan.js';
 import { SURVEY_FIELDS } from './survey-lab-math.js';
 import { identifyCelestialCrosshair } from './celestial-crosshair.js';
 import { xuntianCatalogComplete } from './xuntian-catalog.js';
@@ -56,7 +56,7 @@ export const starPanelMarkup = `
   <select id="groundStarLens"><option value="finder">广角寻星 · 60°</option><option value="25">25 mm · 24×</option><option value="10">10 mm · 60×</option><option value="6">6 mm · 100×</option><option value="custom" hidden>连续视场</option><option data-star-frame value="frame" hidden>影像画幅</option></select>
   <label for="groundStarFov">视场</label><div class="star-angle"><input id="groundStarFov" type="range" min="0" max="1000" step="any"><output for="groundStarFov" data-star-fov-output></output></div>
   <label for="groundStarSource">参考图源</label>
-  <div class="ground-star-pair"><select id="groundStarSource" data-star-source><option value="natural">仅星表与银河</option><option value="auto">自动</option><option value="dss">DSS 光学</option><option value="panstarrs">Pan-STARRS</option><option value="recent">韦伯红外（JWST）</option><option value="hubble">哈勃望远镜</option></select><button data-star-gallery>浏览星空影像与资料</button></div>
+  <div class="ground-star-pair"><select id="groundStarSource" data-star-source><option value="natural">仅星表与银河</option><option value="auto">自动</option><option value="dss">DSS 光学</option><option value="panstarrs">Pan-STARRS</option><option value="recent">韦伯红外（JWST）</option><option value="hubble">哈勃望远镜</option><option value="roman">罗曼空间望远镜</option></select><button data-star-gallery>浏览星空影像与资料</button></div>
   <div data-star-background-row hidden><label for="groundStarBackground">底图</label><select id="groundStarBackground" data-star-background><option value="galaxy">原银河背景</option><option value="dss">DSS 光学</option><option value="panstarrs">Pan-STARRS</option><option value="blank">空白</option></select></div>
   <details class="star-options" data-star-imagery><summary>影像来源与波段</summary>
     <p data-star-source-status></p><p data-star-credit></p><div data-star-source-links></div>
@@ -100,7 +100,7 @@ export const starPanelMarkup = `
 
 const bound = (x, min, max) => Math.max(min, Math.min(max, x));
 const opticalSteps = ['finder', ...GROUND_TELESCOPE.eyepiecesMm.map(String)];
-const sources = ['natural', 'auto', 'dss', 'panstarrs', 'recent', 'hubble'];
+const sources = ['natural', 'auto', 'dss', 'panstarrs', ...ARTWORK_SOURCES];
 const levels = Object.keys(GROUND_SATELLITE_LEVELS);
 const setText = (element, value) => {
   if (element.textContent !== value) element.textContent = value;
@@ -143,9 +143,9 @@ export function mountGroundStarPanel({
       saved?.background ?? sim.environment.settings.webbBackground
     ),
     artworkBySource: Object.fromEntries(
-      ['recent', 'hubble']
-        .filter((source) => typeof saved?.artworkBySource?.[source] === 'string')
-        .map((source) => [source, saved.artworkBySource[source]])
+      ARTWORK_SOURCES.filter((source) => typeof saved?.artworkBySource?.[source] === 'string').map(
+        (source) => [source, saved.artworkBySource[source]]
+      )
     ),
     photoWidth: [1280, 1920, 3840].includes(saved?.photoWidth) ? saved.photoWidth : 0,
     photoAnnotations: saved?.photoAnnotations !== false,
@@ -407,7 +407,7 @@ export function mountGroundStarPanel({
     persist();
   };
   function syncSourceControls() {
-    $('[data-star-background-row]').hidden = !['recent', 'hubble'].includes(prefs.source);
+    $('[data-star-background-row]').hidden = !isArtworkSource(prefs.source);
     $('[data-star-mag-reference]').hidden = prefs.source === 'natural';
     $('[data-star-download]').disabled = prefs.source === 'natural';
   }
@@ -462,7 +462,7 @@ export function mountGroundStarPanel({
     const plan =
       choice?.source === prefs.source &&
       choice.background === prefs.background &&
-      (!['recent', 'hubble'].includes(prefs.source) ||
+      (!isArtworkSource(prefs.source) ||
         (choice.artworkId || null) === (prefs.artworkBySource[prefs.source] || null)) &&
       env.skyDetail.offline.planCurrent(GROUND_SCOPE_DETAIL, prefs.source);
     setText($('[data-star-download-notice]'), plan ? '' : t('当前天区没有可下载的影像'));
@@ -785,7 +785,7 @@ export function mountGroundStarPanel({
     if (!control.aim(state.site, date(), state, true)) return false;
     source.value = sources.includes(entry.source) ? entry.source : 'dss';
     prefs.source = source.value;
-    if (entry.providerId && ['hubble', 'recent'].includes(source.value))
+    if (entry.providerId && isArtworkSource(source.value))
       prefs.artworkBySource[source.value] = entry.providerId;
     setField(framing || entry.fov || 1, true);
     syncSourceControls();

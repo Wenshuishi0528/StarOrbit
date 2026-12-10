@@ -1,3 +1,4 @@
+import { isArtworkSource } from './sky-detail-plan.js';
 import { DEEP_SKY_OBJECTS, deepSkyName } from './deep-sky-catalog.js';
 
 const featuredObjects = ['M31', 'M42', 'M51', 'M45', 'M57', 'M104', 'M16', 'M13', 'M33', 'LMC'];
@@ -143,7 +144,7 @@ export function createSkyImageIndex(works, objects = DEEP_SKY_OBJECTS) {
     const notation = /^(m|messier|ngc|ic|abell)0*(\d+[a-z]?)$/i.exec(needle);
     if (notation) needle = (notation[1] === 'messier' ? 'm' : notation[1]) + notation[2];
     if (!needle && filter === 'featured') return featured;
-    const corpus = ['recent', 'hubble'].includes(filter)
+    const corpus = isArtworkSource(filter)
       ? workRows.filter((row) => (row.work.source || 'recent') === filter)
       : filter === 'panstarrs'
         ? objectRows.filter((row) => panstarrsCovers(row.object))

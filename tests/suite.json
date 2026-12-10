@@ -18,6 +18,7 @@
   "tests/sky-archive-render.mjs",
   "tests/pillar-astrometry.mjs",
   "tests/sky-image-gallery.mjs",
+  "tests/roman-gallery.mjs",
   "tests/sky-gallery-reading.mjs",
   "tests/western-constellation-reading.mjs",
   "tests/chinese-sky-reading.mjs",

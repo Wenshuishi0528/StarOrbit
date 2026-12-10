@@ -43,3 +43,5 @@ Third-party libraries, music, textures, catalogues, geographic and orbital data 
 The historical NGC records adapted from J. L. E. Dreyer’s 1888 catalogue and the transcription by Robert E. Erdmann, Jr., prepared for machine use and checked by Harold G. Corwin, Jr., retain CC BY-SA 3.0 Unported. The source and changes are documented with the data. [Transcription and adaptation](docs/deep-sky-catalog.md#十九世纪的目视记录) · [License text](assets/NGC-CC-BY-SA-3.0.txt)
 
 Downloaded solar observations retain NASA/SDO instrument-team attribution and follow the [SDO data-use rules](https://sdo.gsfc.nasa.gov/data/rules.php) and [NASA media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). They are not relicensed under this project's original-content license, and their inclusion does not imply NASA endorsement.
+
+罗曼首批作品的 NASA、STScI、Caltech/IPAC、JPL 和图像处理者署名按作品展示。[官方来源与使用条款](assets/roman/README.md)

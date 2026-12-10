@@ -86,8 +86,10 @@ export function webbPlateTile(provider, order, pixel) {
     width,
     height,
     priority: order === 0 ? 1 : 3,
-    key: `${provider.id}@${provider.revision}/${order}/${pixel}.jpg`,
-    url: `${provider.baseUrl}/TileGroup${Math.floor((tier.offset + pixel) / 256)}/${order}-${x}-${y}.jpg`,
+    key: `${provider.id}@${provider.revision}/${order}/${pixel}.${provider.format || 'jpg'}`,
+    url:
+      provider.tileUrls?.[tier.offset + pixel] ??
+      `${provider.baseUrl}/TileGroup${Math.floor((tier.offset + pixel) / 256)}/${order}-${x}-${y}.jpg`,
     bounds: [
       (256 * x) / tier.width,
       (256 * y) / tier.height,

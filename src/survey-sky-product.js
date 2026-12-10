@@ -2,7 +2,7 @@ import { t, onLanguageChange, getLanguage } from './i18n.js';
 import { tileCoverage } from './survey-sky-product-math.js';
 import { loadSurveyGalaxy } from './survey-sky-product-galaxy.js';
 import { createSurveyImagery } from './survey-imagery.js';
-import { photographicSkyBase } from './sky-detail-plan.js';
+import { isArtworkSource, photographicSkyBase } from './sky-detail-plan.js';
 import { skyDetailCaptionLines, skyDetailText } from './sky-detail-controls.js';
 import { describeEyepiecePng } from './ground-scope-photo.js';
 import {
@@ -41,7 +41,7 @@ export function mountSurveySkyProduct(host, skyCanvas, sim) {
     detailTimer = 0,
     artworkId = null;
   const remote = () => !['galaxy', 'catalog', 'dense'].includes(mode);
-  const blank = () => ['hubble', 'recent'].includes(mode) && background === 'blank';
+  const blank = () => isArtworkSource(mode) && background === 'blank';
   const photographic = () => photographicSkyBase(mode, background);
   const skySelection = () => ({
     source: ['catalog', 'dense'].includes(mode) ? 'galaxy' : mode,
@@ -408,7 +408,7 @@ export function mountSurveySkyProduct(host, skyCanvas, sim) {
       )
     );
     el('background').value = background;
-    el('background-row').hidden = !['hubble', 'recent'].includes(mode);
+    el('background-row').hidden = !isArtworkSource(mode);
     el('dialog').setAttribute('aria-label', t('巡天模拟成片'));
     el('zoom').textContent = t(el('dialog').dataset.zoom === 'actual' ? '适应窗口' : '原始尺寸');
     refreshInfo();
@@ -424,7 +424,7 @@ export function mountSurveySkyProduct(host, skyCanvas, sim) {
     mode = next;
     el('mode').value = next;
     el('background').value = base;
-    el('background-row').hidden = !['hubble', 'recent'].includes(mode);
+    el('background-row').hidden = !isArtworkSource(mode);
     clearTimeout(detailTimer);
     detailTimer = 0;
     detail = null;

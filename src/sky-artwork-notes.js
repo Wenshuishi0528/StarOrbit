@@ -1,3 +1,4 @@
+import { romanArtworkNotes } from './roman-reading.js';
 import notes from './sky-artwork-facts.json' with { type: 'json' };
 import { featuredArtworkReading } from './sky-artwork-featured.js';
 import { highlightReading } from './sky-artwork-highlights.js';
@@ -707,6 +708,7 @@ function captureText(work, fact, index) {
 export function artworkNotes(work, language = 'zh') {
   const lang = String(language).split('-')[0];
   const index = languages[lang] ?? languages.zh;
+  if (work.source === 'roman') return romanArtworkNotes(work, index);
   const fact = notes[work.source]?.[work.id] || {};
   const featured = featuredArtworkReading(work.source, work.id, index);
   const name = workName(work, fact, index);

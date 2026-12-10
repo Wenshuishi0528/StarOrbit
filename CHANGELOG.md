@@ -1,5 +1,11 @@
 # Changelog / 更新记录
 
+## v2.00 · 2026-12-10
+
+罗曼图集收录六幅可定位的 WFI 拼接影像与船底座 β 星日冕仪视频，支持主画面、巡天取景和地面望远镜。[图源与署名](assets/roman/README.md)
+
+Added six registered Roman WFI mosaics and the Beta Carinae coronagraph movie to the sky gallery, with offline media and official full-resolution links.
+
 ## v1.99 · 2026-12-04
 
 重绘天和、问天和梦天的六片柔性太阳翼。区分电池面和背面，补出折叠分段、端部收纳箱与镂空桁架。保留原有追日、受光采样及避障范围。[建模依据与实拍](docs/station-wings.md) · [验证](docs/verification.md)

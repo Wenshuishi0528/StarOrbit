@@ -18,6 +18,7 @@ const filters = [
   ['all', '全部影像'],
   ['recent', '韦伯图集'],
   ['hubble', '哈勃图集'],
+  ['roman', '罗曼图集'],
   ['dss', 'DSS 光学'],
   ['panstarrs', 'Pan-STARRS 光学'],
 ];
@@ -315,7 +316,11 @@ export function mountSkyImageGallery({
   function caption(entry) {
     if (entry.work)
       return [
-        entry.source === 'hubble' ? 'ESA/Hubble' : 'ESA/Webb',
+        entry.source === 'roman'
+          ? 'NASA/Roman'
+          : entry.source === 'hubble'
+            ? 'ESA/Hubble'
+            : 'ESA/Webb',
         entry.work.bands?.split(' / ').map(bandLabel).join(' / '),
       ]
         .filter((s, i, a) => s && a.indexOf(s) === i)
@@ -328,6 +333,7 @@ export function mountSkyImageGallery({
   function clearContent() {
     generation++;
     refreshRelated = null;
+    scroller.querySelector('video')?.pause();
     images.clear();
     scroller.removeAttribute('aria-busy');
     scroller.replaceChildren();
@@ -385,10 +391,19 @@ export function mountSkyImageGallery({
       return link;
     }
     const detail = make('article', 'sig-detail');
-    const picture = images.add(entry, true);
-    picture.querySelector('img').alt = entry.title;
+    const picture = entry.work?.videoUrl ? null : images.add(entry, true);
+    if (picture) picture.querySelector('img').alt = entry.title;
     let visual = picture;
-    if (entry.work?.previewUrl) {
+    if (entry.work?.videoUrl) {
+      visual = make('video');
+      visual.controls = true;
+      visual.playsInline = true;
+      visual.preload = 'none';
+      visual.style.width = '100%';
+      visual.poster = entry.work.thumbnailUrl;
+      visual.src = entry.work.videoUrl;
+      visual.setAttribute('aria-label', entry.title);
+    } else if (entry.work?.previewUrl) {
       const toggle = button(
         '',
         () => {
@@ -479,7 +494,9 @@ export function mountSkyImageGallery({
       };
       addPointing(context, true);
       if (context !== 'ground') addPointing(context === 'xuntian' ? 'main' : 'xuntian', false);
-      if (canSave?.(entry) !== false && onSave) {
+      if (provider?.tileUrls?.[0]?.startsWith('data:')) {
+        actions.append(make('span', 'sig-meta', t('内置离线')));
+      } else if (canSave?.(entry) !== false && onSave) {
         const save = button(t(entry.work ? '下载这幅影像' : '下载此天区'), async () => {
           const result = await onSave(entry, context, images.get(entry));
           if (typeof result === 'string') status.textContent = result;
@@ -488,7 +505,7 @@ export function mountSkyImageGallery({
       } else if (provider?.tiles && entry.providerId === 'jwst-carina-2022') {
         actions.append(make('span', 'sig-meta', t('内置离线')));
       }
-    } else status.textContent = t('此作品提供图像预览。');
+    } else if (!entry.work?.videoUrl) status.textContent = t('此作品提供图像预览。');
     text.append(actions, status);
     const locations = make('dl', 'sig-positions');
     function addPosition(label, value) {
@@ -505,6 +522,8 @@ export function mountSkyImageGallery({
         : t('天体位置（J2000）');
       addPosition(entry.work ? label + ' · J2000' : label, coordinates(object.ra, object.dec));
     }
+    if (provider?.source === 'roman')
+      addPosition(t('内置画幅'), provider.plate.width + ' × ' + provider.plate.height + ' px');
     if (entry.work?.fieldSizeArcmin) {
       const fmt = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
       addPosition(
@@ -543,7 +562,8 @@ export function mountSkyImageGallery({
       link.className = 'sig-subject-link';
       about.append(link);
     }
-    reading.append(about, passage('如何拍摄', narrative.method));
+    if (about.childElementCount > 1) reading.append(about);
+    reading.append(passage('如何拍摄', narrative.method));
     detail.append(reading);
 
     const provenance = make('div', 'sig-provenance');
@@ -571,6 +591,13 @@ export function mountSkyImageGallery({
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       provenance.append(link);
+    }
+    if (entry.work?.zoomUrl) {
+      const link = make('a', null, t('浏览官方全分辨率影像'));
+      link.href = entry.work.zoomUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      provenance.append(' · ', link);
     }
     if (entry.object) {
       const group = make('details', 'sig-related'),
@@ -837,7 +864,11 @@ export function mountSkyImageGallery({
         make(
           'small',
           null,
-          entry.work && !entry.providerId ? `${t('仅预览')} · ${caption(entry)}` : caption(entry)
+          entry.work?.videoUrl
+            ? t('视频') + ' · ' + caption(entry)
+            : entry.work && !entry.providerId
+              ? `${t('仅预览')} · ${caption(entry)}`
+              : caption(entry)
         )
       );
       list.append(card);
@@ -906,6 +937,7 @@ export function mountSkyImageGallery({
     if (dialog.open && !selected && !referenceId) savedScroll = scroller.scrollTop;
   });
   dialog.addEventListener('close', () => {
+    if (dialog.open) return;
     selected = null;
     referenceId = referenceOrigin = null;
     referenceHistory = [];

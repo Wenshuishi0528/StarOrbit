@@ -1,4 +1,10 @@
 {
+  "罗曼空间望远镜": "Télescope spatial Roman",
+  "视频": "Vidéo",
+  "内置画幅": "Image incluse",
+  "罗曼图集": "Galerie Roman",
+  "浏览官方全分辨率影像": "Explorer en pleine résolution",
+  "罗曼 WFI 影像仅覆盖已观测的天区。": "Les images WFI de Roman couvrent les champs observés.",
   "提前移大臂至天顶": "Prépositionner le grand bras au zénith",
   "大臂须锁在天和天顶，臂端降到舱口上方。请选择「尽量靠近舱口」自动移臂。": "Verrouillez le grand bras au zénith de Tianhe et abaissez son extrémité au-dessus du sas. Choisissez Près du sas si possible pour le placement automatique.",
   "大臂正在换座至天和天顶，锁定前不会安装脚板。": "Transfert vers la base zénithale de Tianhe. Le montage attend le verrouillage.",

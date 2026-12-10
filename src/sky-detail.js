@@ -1,6 +1,7 @@
 import { archiveColorProfile, archiveUsesSRGBTransfer } from './sky-archive-color.js';
 import { validSkyImageDimensions } from './webb-plate.js';
 import * as THREE from 'three';
+import { romanArchive } from './roman-gallery.js';
 import { loadHubbleArchive } from './hubble-gallery.js';
 import { WEBB_PLATE_PROVIDERS } from './webb-gallery.js';
 import { SkyOffline } from './sky-offline.js';
@@ -96,7 +97,9 @@ export class SkyDetail {
       ...(p.id === 'jwst-carina-2022' && { archiveProfile: archiveColorProfile(p.id) }),
       tiles: p.id === manifest.local?.providerId ? manifest.local.tiles : undefined,
     }));
-    if (webbGallery) this.providers.push(...WEBB_PLATE_PROVIDERS);
+    const roman = romanArchive(webbGallery ? manifest.roman : []);
+    this.romanArtworks = roman.artworks;
+    if (webbGallery) this.providers.push(...WEBB_PLATE_PROVIDERS, ...roman.providers);
     // 哈勃影像档案按需加载：首次规划哈勃视图或打开图集时请求，完成后追加到 providers。
     this.hubbleGallery = webbGallery === true;
     this.hubbleArchive = null;
@@ -104,7 +107,7 @@ export class SkyDetail {
     this.hubbleRetryAt = -Infinity;
     this.artworkId = null;
     this.savedPyramidOrder = undefined;
-    this.artworkBySource = { recent: null, hubble: null };
+    this.artworkBySource = { recent: null, hubble: null, roman: null };
     this.webbBackground = 'galaxy';
     this.views = new Map();
     this.entries = new Map();
@@ -144,8 +147,14 @@ export class SkyDetail {
     if (this.artworkId === id && this.savedPyramidOrder === savedPyramidOrder) return;
     this.savedPyramidOrder = savedPyramidOrder;
     this.artworkId = id;
-    if (id) this.artworkBySource[id.startsWith('hubble-') ? 'hubble' : 'recent'] = id;
-    else this.artworkBySource = { recent: null, hubble: null };
+    if (id) {
+      const family = id.startsWith('roman-')
+        ? 'roman'
+        : id.startsWith('hubble-')
+          ? 'hubble'
+          : 'recent';
+      this.artworkBySource[family] = id;
+    } else this.artworkBySource = { recent: null, hubble: null, roman: null };
     this.replanViews();
   }
   // 加载哈勃档案并并入影像源；并发调用共享同一次加载。解析为档案，失败时为 null。
@@ -201,7 +210,7 @@ export class SkyDetail {
     if (source === 'hubble') this.requestHubble();
     const artwork = choice
       ? choice.artworkId
-      : this.artworkBySource[source === 'hubble' ? 'hubble' : 'recent'] ||
+      : this.artworkBySource[source === 'auto' ? 'recent' : source] ||
         (source !== 'auto' && comparisonEdition.get(this.artworkId));
     return planSkyDetailSelection(
       this.offline.providersForView(view),
@@ -408,7 +417,10 @@ export class SkyDetail {
       }
       if (!live()) return;
       if (!bitmap) {
-        if (t.cacheOnly || (!t.provider.tiles && globalThis.navigator?.onLine === false))
+        if (
+          t.cacheOnly ||
+          (!t.provider.tiles && !t.provider.tileUrls && globalThis.navigator?.onLine === false)
+        )
           throw Error('Sky image unavailable offline');
         const url =
           t.url ||
@@ -420,7 +432,7 @@ export class SkyDetail {
           signal,
           credentials: 'omit',
           mode: 'cors',
-          cache: t.provider.tiles ? 'default' : 'no-store',
+          cache: t.provider.tiles || t.provider.tileUrls ? 'default' : 'no-store',
         });
         if (!live()) {
           await discardResponse(response);
@@ -500,8 +512,10 @@ export class SkyDetail {
       active: !!entry,
       webbBackground: entry?.view.detailSelection?.background ?? this.webbBackground,
       hasWebbTiles: tiles.some(
-        (t) => t.provider.tiles || (t.provider.plate && t.provider.source !== 'hubble')
+        (t) =>
+          t.provider.tiles || (t.provider.plate && (t.provider.source ?? 'recent') === 'recent')
       ),
+      hasRomanTiles: tiles.some((t) => t.provider.source === 'roman'),
       hasHubbleTiles: tiles.some((t) => t.provider.source === 'hubble'),
       backgroundOutsideCoverage: !!entry?.backgroundOutsideCoverage,
       opticalCoverage: entry?.opticalCoverage ?? null,

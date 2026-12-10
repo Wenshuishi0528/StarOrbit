@@ -6,7 +6,9 @@
 
 [**Launch in your browser**](https://wenshuishi0528.github.io/StarOrbit/) · [Download a published portable release](https://github.com/Wenshuishi0528/StarOrbit/releases/latest) · [User manual (Chinese)](使用说明.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
-**Author: Wenshuishi · Current source: v1.99 · Original content: [CC BY-NC 4.0](LICENSING.md)**
+**Author: Wenshuishi · Current source: v2.00 · Original content: [CC BY-NC 4.0](LICENSING.md)**
+
+**New in v2.00: Roman’s first images.** Open the Roman gallery in the sky image browser and choose the Orion Nebula (M42) to compare it with the same field in DSS. The portable edition includes six WFI mosaics and the Beta Carinae coronagraph movie. [Images, astrometry and credits](assets/roman/README.md)
 
 From the Solar System, use **Explore scales** to jump to the stellar neighbourhood, Milky Way and extragalactic surveys. In **View settings**, turn on **All catalog stars** for a denser measured star field. Use **Label density** to choose how many names appear. [Universe atlas and data sources](assets/universe/README.md)
 

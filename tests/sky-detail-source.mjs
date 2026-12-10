@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {
+  isArtworkSource,
   normalizeSkyDetailSource,
   normalizeWebbBackground,
   photographicSkyBase,
@@ -163,6 +164,7 @@ const savedPreferences = new Map();
 const context = vm.createContext({
   document: { getElementById: (id) => nodes.get(id) || null },
   performance: { now: () => clock },
+  isArtworkSource,
   normalizeSkyDetailSource,
   normalizeWebbBackground,
   photographicSkyBase,
@@ -188,6 +190,26 @@ vm.runInContext(
 const controls = vm.runInContext(
   '({mountSkyDetailControls, skyDetailCaptionLines, paintSkyDetailCaption, skyDetailCredits})',
   context
+);
+const romanCaption = controls
+  .skyDetailCaptionLines({
+    source: 'roman',
+    active: true,
+    complete: true,
+    sources: [
+      {
+        id: 'roman-orion',
+        plate: {},
+        bands: 'WFI',
+        credit: 'NASA, STScI, Caltech/IPAC',
+        sourceUrl: 'https://www.stsci.edu/',
+      },
+    ],
+  })
+  .join(' ');
+assert(
+  romanCaption.includes('Roman Space Telescope') &&
+    romanCaption.includes('NASA, STScI, Caltech/IPAC')
 );
 const mounted = controls.mountSkyDetailControls(env);
 assert.equal(mounted.finderSelection().source, 'auto', 'first use inherits the old shared setting');

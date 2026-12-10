@@ -528,6 +528,30 @@ environmentAssets.sky = Object.fromEntries(
   );
   environmentAssets.skyDetail = {
     version,
+    roman: JSON.parse(fs.readFileSync('assets/roman/catalog.json', 'utf8')).map((record) => {
+      const dir = 'assets/roman/' + record.id + '/';
+      const previewUrl = image(dir + 'preview.webp');
+      if (record.video) {
+        const file = dir + record.video;
+        return {
+          ...record,
+          thumbnailUrl: previewUrl,
+          previewUrl,
+          videoUrl: split
+            ? publish(file)
+            : 'data:video/mp4;base64,' + fs.readFileSync(file).toString('base64'),
+        };
+      }
+      const sizes = [record.plate.slice(0, 2)];
+      while (Math.max(...sizes.at(-1)) > 256) sizes.push(sizes.at(-1).map((n) => Math.ceil(n / 2)));
+      const tileUrls = [];
+      for (const [level, [width, height]] of sizes.reverse().entries()) {
+        for (let y = 0; y < Math.ceil(height / 256); y++)
+          for (let x = 0; x < Math.ceil(width / 256); x++)
+            tileUrls.push(image(dir + level + '-' + x + '-' + y + '.webp'));
+      }
+      return { ...record, tileUrls, thumbnailUrl: tileUrls[0], previewUrl };
+    }),
     providers: providers.map(({ coverage, ...provider }) => provider),
     local: {
       providerId: local.providerId,

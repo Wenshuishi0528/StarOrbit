@@ -5,7 +5,7 @@ import {
   panstarrsTileCoverage,
   panstarrsViewCoverage,
 } from './panstarrs-coverage.js';
-import { skyTileKey } from './sky-detail-plan.js';
+import { isArtworkSource, skyTileKey } from './sky-detail-plan.js';
 import { deepSkyRegionMatch, DEEP_SKY_OBJECTS } from './deep-sky-catalog.js';
 import {
   nativePlateTile,
@@ -21,6 +21,7 @@ const labels = {
   panstarrs: 'Pan-STARRS 光学',
   webb: 'JWST 红外',
   hubble: '哈勃望远镜',
+  roman: '罗曼空间望远镜',
 };
 export const offlineSourceLabel = (source) => labels[source] || source;
 const opticalId = (source) => (source === 'panstarrs' ? 'panstarrs' : 'dss-color');
@@ -149,7 +150,7 @@ export class SkyOffline {
       .reverse()
       .find((tile) => coversReticle(tile, view.forward));
     let provider = visible?.provider;
-    const artworkSource = source === 'recent' || source === 'hubble';
+    const artworkSource = isArtworkSource(source);
     // A deliberately selected plate may still be streaming above its ready
     // background. The download button should save the work the player framed.
     const selected = artworkSource && view.detailSelection?.artworkId;
@@ -200,7 +201,9 @@ export class SkyOffline {
     savedPyramid = false,
   }) {
     if (!provider?.plate) return null;
-    const source = provider.source === 'hubble' ? 'hubble' : 'webb';
+    const source = !provider.source || provider.source === 'recent' ? 'webb' : provider.source;
+    if (provider.tileUrls?.[0]?.startsWith('data:'))
+      return { builtin: true, title: title || provider.title, source, providerId: provider.id };
     const native = !savedPyramid && provider.nativeImage;
     if (native) fieldOnly = false;
     let highest = Math.min(order ?? provider.maxOrder, provider.maxOrder);
@@ -248,10 +251,9 @@ export class SkyOffline {
   }
   planRecord(record) {
     const provider = this.manager.providers.find((p) => p.id === record.providerId);
-    const plan =
-      record.source === 'webb' || record.source === 'hubble'
-        ? this.planArtwork({ ...record, provider, savedPyramid: !record.nativeImage })
-        : this.planField({ ...record, id: record.targetId });
+    const plan = ['webb', 'hubble', 'roman'].includes(record.source)
+      ? this.planArtwork({ ...record, provider, savedPyramid: !record.nativeImage })
+      : this.planField({ ...record, id: record.targetId });
     return plan?.id === record.id ? plan : null;
   }
   async list() {
@@ -276,7 +278,7 @@ export class SkyOffline {
     const levels = new Map();
     for (const field of this.fields) {
       if (!offline && !this.failedSources.has(field.providerId)) continue;
-      if (field.source === 'hubble' && !field.fieldOnly) {
+      if (['hubble', 'roman'].includes(field.source) && !field.fieldOnly) {
         levels.set(field.providerId, Math.max(levels.get(field.providerId) ?? 0, field.order));
         continue;
       }

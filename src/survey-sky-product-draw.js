@@ -174,6 +174,7 @@ const modeNames = {
   dss: 'DSS 光学',
   panstarrs: 'Pan-STARRS 光学',
   hubble: '哈勃望远镜',
+  roman: '罗曼空间望远镜',
   recent: '韦伯红外（JWST）',
   catalog: '内置亮星表',
   dense: '高密星点',

@@ -5,13 +5,14 @@ import { panstarrsTileCoverage, panstarrsViewCoverage } from './panstarrs-covera
 export const SKY_GPU_BUDGET = 64 * 1024 * 1024;
 export const SKY_TILE_BYTES = ((4 * 512 * 512 - 1) / 3) * 4;
 export const SKY_TILE_LIMIT = Math.floor(SKY_GPU_BUDGET / SKY_TILE_BYTES);
+export const ARTWORK_SOURCES = Object.freeze(['recent', 'hubble', 'roman']);
+export const isArtworkSource = (source) => ARTWORK_SOURCES.includes(source);
 export const SKY_DETAIL_SOURCES = Object.freeze([
   'auto',
   'galaxy',
   'dss',
   'panstarrs',
-  'recent',
-  'hubble',
+  ...ARTWORK_SOURCES,
 ]);
 export const normalizeSkyDetailSource = (source) =>
   SKY_DETAIL_SOURCES.includes(source) ? source : 'auto';
@@ -22,8 +23,7 @@ export const normalizeWebbBackground = (value) =>
 // A deliberately selected survey owns its entire sky, including empty pixels
 // during loading or outside coverage. On a plate, this choice belongs to its base.
 export function photographicSkyBase(source, background) {
-  const base =
-    source === 'hubble' || source === 'recent' ? normalizeWebbBackground(background) : source;
+  const base = isArtworkSource(source) ? normalizeWebbBackground(background) : source;
   return ['blank', 'dss', 'panstarrs'].includes(base) ? base : null;
 }
 export const skyTileKey = (provider, order, pixel) =>
@@ -36,9 +36,9 @@ function tile(provider, order, pixel, priority) {
 const groups = new WeakMap();
 function groupProviders(providers) {
   if (!groups.has(providers)) {
-    const plates = { hubble: [], recent: [] };
+    const plates = Object.fromEntries(ARTWORK_SOURCES.map((source) => [source, []]));
     for (const p of providers) {
-      if (p.plate) plates[p.source === 'hubble' ? 'hubble' : 'recent'].push(p);
+      if (p.plate) plates[isArtworkSource(p.source) ? p.source : 'recent'].push(p);
     }
     groups.set(providers, {
       plates,
@@ -60,13 +60,13 @@ export function planSkyDetailSelection(
 ) {
   const source = normalizeSkyDetailSource(requestedSource);
   if (source === 'galaxy') return { source, tiles: [], fallback: 'background' };
-  const family = source === 'hubble' ? 'hubble' : 'recent';
+  const family = isArtworkSource(source) ? source : 'recent';
   const { local, dss, ps1, plates } = groupProviders(providers);
   const plans = [],
     half = Math.atan(Math.tan((view.fovY * Math.PI) / 360) * Math.hypot(1, view.aspect)),
     dec = Math.asin(Math.max(-1, Math.min(1, view.forward[2]))) * (180 / Math.PI),
     ps1Covered = dec - half * (180 / Math.PI) > -28;
-  const artworkSource = source === 'recent' || source === 'hubble';
+  const artworkSource = isArtworkSource(source);
   const optical = artworkSource ? normalizeWebbBackground(webbBackground) : source;
   const explicitSurvey = optical === 'dss' || optical === 'panstarrs';
   const opticalCoverage = optical === 'panstarrs' ? panstarrsViewCoverage(view) : null;
