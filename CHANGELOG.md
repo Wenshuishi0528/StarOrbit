@@ -1,5 +1,17 @@
 # Changelog / 更新记录
 
+## v2.02 · 2026-12-14
+
+中国空间站可切换在轨拟真与原打印外观，支持神十六绕飞构型和自定义神舟船号。重建对接机构、翼根和三角主梁，恢复巡天十字翼，补上神舟轨道舱侧门。对照布局图核查了问天气闸舱的 9＋5 个载荷接口，并检查了太阳翼转动间隙。[模型依据](docs/station-realism.md)
+
+Explore Tiangong in orbital or 3D print view, load the October 2023 fly-around configuration and edit Shenzhou numbers. The model includes revised docking mechanisms, array drives, triangular masts, cross-shaped Xuntian arrays and the Shenzhou side hatch. Checked solar array clearances and the 9 + 5 payload interfaces on the Wentian airlock.
+
+## v2.01 · 2026-12-14
+
+中国空间站可切换在轨拟真与原打印外观。重做十个对接端、六型舱船太阳翼与舱外细节，增加神十六撤离后的组合和可单独编辑的神舟船号。已核对接合、分离和切换前后的受光采样。[照片与复核](docs/station-realism.md)
+
+Added switchable orbital and print views of Tiangong, ten docking faces, new solar arrays and exterior details, editable Shenzhou markings, and the October 2023 fly-around configuration. Checked mating, separation and solar sampling across both views.
+
 ## v2.00 · 2026-12-10
 
 罗曼图集收录六幅可定位的 WFI 拼接影像与船底座 β 星日冕仪视频，支持主画面、巡天取景和地面望远镜。[图源与署名](assets/roman/README.md)

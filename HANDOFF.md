@@ -1,5 +1,9 @@
 # 星轨维护与交接 / StarOrbit handoff
 
+v2.02 更新天和、问天和梦天的三角主梁，恢复巡天十字翼，重建神舟轨道舱门，核对问天舱外接口。[资料辨析与复现](docs/station-realism.md)
+
+v2.01 为中国空间站增加可切换的在轨外观和神十六绕飞预设，沿用现有装配图与打印源件。[参考和构建](docs/station-realism.md) · [验证](docs/verification.md)
+
 v2.00 在星空影像加入罗曼首批七件作品。[图源与处理](assets/roman/README.md) · [核验](docs/verification.md)
 
 v1.99 在显示层更新天和、问天、梦天的六片柔性太阳翼。回归用原始模型校验正反面、受光采样及机械臂避障范围。[结构与参考图](docs/station-wings.md)

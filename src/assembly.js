@@ -1,14 +1,15 @@
+import { realDockReach } from './station-port-profile.js';
 import { Matrix4 } from 'three';
 
 export const PORT_KEYS = ['TH_WENTIAN', 'TH_MENGTIAN', 'TH_FORWARD', 'TH_LOWER', 'TH_AFT'];
 export function assemblyPresetSlots(preset) {
-  const full = preset === 'full';
+  const full = preset === 'full' || preset === 'flyby';
   const withLabs = full || preset === 'labs';
   return {
     TH_WENTIAN: withLabs ? 'WT' : '',
     TH_MENGTIAN: withLabs ? 'MT' : '',
     TH_FORWARD: full ? 'SZ' : '',
-    TH_LOWER: full ? 'SZ' : '',
+    TH_LOWER: preset === 'full' ? 'SZ' : '',
     TH_AFT: full ? 'TZ' : '',
   };
 }
@@ -108,17 +109,28 @@ export function matingTransforms(meta) {
   return result;
 }
 
-export function placementMatrices(meta, assembly, mating = matingTransforms(meta)) {
+export function placementMatrices(
+  meta,
+  assembly,
+  mating = matingTransforms(meta),
+  orbital = false
+) {
   const placements = new Map([['TH', matrix(meta.modules.TH.matrix)]]);
   for (const instance of assembly.instances) {
     if (!instance.parentId) continue;
+    // Clocking is common to both versions, but the physical mating planes
+    // on the print insert are further apart than the flush flight collars.
+    const joint = mating[instance.type].clone();
+    if (orbital)
+      joint.elements[14] =
+        realDockReach('TH', instance.hostPort) + realDockReach(instance.type, 'TH_AFT');
     placements.set(
       instance.id,
       placements
         .get(instance.parentId)
         .clone()
         .multiply(matrix(meta.modules.TH.ports[instance.hostPort]))
-        .multiply(mating[instance.type])
+        .multiply(joint)
         .multiply(attachmentPort(meta, instance.type).invert())
     );
   }

@@ -21,7 +21,7 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ['src/**/*.js'],
+    files: ['src/**/*.js', 'models/china-space-station/realism/*.js'],
     languageOptions: {
       ecmaVersion: 2025,
       sourceType: 'module',
@@ -48,7 +48,13 @@ export default [
     languageOptions: { globals: { ...globals.worker, ...globals.audioWorklet } },
   },
   {
-    files: ['*.js', '*.mjs', 'scripts/**/*.mjs', 'services/guestbook/*.mjs'],
+    files: [
+      '*.js',
+      '*.mjs',
+      'scripts/**/*.mjs',
+      'models/china-space-station/realism/*.mjs',
+      'services/guestbook/*.mjs',
+    ],
     languageOptions: { ecmaVersion: 2025, sourceType: 'module', globals: { ...globals.node } },
   },
   {

@@ -26,13 +26,17 @@ const fail = (reason, blocker) => ({ ok: false, reason, blocker: blocker?.name |
 // A task-local operational berth near the node. Rotating the actual saddle
 // around the cylinder preserves the curved mounting foot and its clocking.
 // The arm's normal simulation keeps its four permanent Tianhe footholds.
-function nodeBerth(core, original) {
+function nodeBerth(core, original, type) {
   const native = relativeFrame(core, original),
     normal = new Vector3(0, 0, 1).transformDirection(native);
+  // Use a temporary working position further around the small cylinder
+  // for the short collars. This keeps the folded elbow clear of the wrist.
+  const fitted = core.userData.orbital;
+  const angle = fitted && type === 'MT' ? 0.15 : 0;
   const location = new Matrix4()
-    .makeRotationX(Math.atan2(normal.y, normal.z) + Math.PI)
+    .makeRotationX(Math.atan2(normal.y, normal.z) + Math.PI + angle)
     .multiply(native);
-  location.elements[12] = 12;
+  location.elements[12] = fitted ? 16.2 : 12;
   const berth = original.clone(true);
   berth.name = 'MissionArmNodeBerth';
   berth.userData = { stationWorksite: true, interfaceFamily: 'large', missionOnly: true };
@@ -65,7 +69,7 @@ export function createArmRelocation(
     return { frame: () => fail('missing-arm-hardware'), dispose() {} };
   const initialLab = labGroup.matrix.clone(),
     initialMobile = rig.mobile.matrix.clone();
-  const berth = nodeBerth(coreGroup, template);
+  const berth = nodeBerth(coreGroup, template, type);
   const kin = createArmKinematics(rig),
     support = relativeFrame(parent, berth);
   const grapple = relativeFrame(labGroup, target),

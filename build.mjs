@@ -147,6 +147,8 @@ if (split) {
     bundle: true,
     format: 'esm',
     splitting: true,
+    // ES modules are decoded as UTF-8. Keep localized strings as text here too.
+    charset: 'utf8',
     minify: true,
     outdir: out + '/assets',
     entryNames: 'app-[hash]',

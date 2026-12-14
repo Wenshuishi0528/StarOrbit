@@ -1,4 +1,10 @@
 {
+  "神舟船号": "Shenzhou flight numbers",
+  "输入 1 至 999，留空隐藏。只改变神舟外观和标签。": "Enter 1 to 999 or leave blank to hide. Only the markings and labels change.",
+  "当前在地影中，已开启辅助照明。": "In eclipse. Auxiliary lighting is now on.",
+  "在轨拟真": "Orbital model",
+  "3D 打印": "3D print",
+  "神十六绕飞构型 · 2023.10": "Shenzhou 16 fly-around · Oct 2023",
   "罗曼空间望远镜": "Roman Space Telescope",
   "视频": "Video",
   "内置画幅": "Included frame",

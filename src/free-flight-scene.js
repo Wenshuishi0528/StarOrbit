@@ -125,8 +125,8 @@ function createTrail() {
   return { line, update };
 }
 
-export function createFreeFlightScene(sim, { templates, meta }, snapshot) {
-  const assembly = createFreeFlightAssembly(templates, meta, snapshot);
+export function createFreeFlightScene(sim, { templates, meta, appearance }, snapshot) {
+  const assembly = createFreeFlightAssembly(templates, meta, snapshot, appearance);
   const { renderer, stage } = sim.api;
   const scene = new THREE.Scene();
   const external = new THREE.PerspectiveCamera(42, 1, 0.08, 20000);
@@ -361,6 +361,7 @@ export function createFreeFlightScene(sim, { templates, meta }, snapshot) {
       ship.craft.quaternion.fromArray(state.quaternion).normalize();
       ship.craft.visible = view !== 'onboard' || selected !== ship;
     }
+    assembly.syncDocks();
     active = selected;
     const viewportChanged = refreshViewport();
     if (active) {

@@ -417,6 +417,9 @@ export function installStationTranspositionPanel(sim, assets) {
     if (opening) return opening;
     if (!sim.capabilities.assembly || !canEnterStationWork(sim, 'stationTransposition'))
       return Promise.resolve(false);
+    // Save manual tracking before the preview suspends session autosave.
+    // A confirmed move may be followed immediately by a page refresh.
+    sim.sessionMemory?.save();
     mount();
     readCores();
     el.transSource.value = source;

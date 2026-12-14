@@ -48,7 +48,12 @@ with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as
         else:
             z.write(root / name, '星轨/' + name)
     for p in launcher_files:
-        z.write(p, '星轨/星轨.app/' + str(p.relative_to(args.macos_launcher)))
+        relative = p.relative_to(args.macos_launcher).as_posix()
+        entry = zipfile.ZipInfo.from_file(p, '星轨/星轨.app/' + relative)
+        # A Windows checkout cannot express the launcher's Unix executable bit.
+        entry.create_system = 3
+        entry.external_attr = (0o100755 if relative.startswith('Contents/MacOS/') else 0o100644) << 16
+        z.writestr(entry, p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
     z.writestr('星轨/先读我.txt', f'''星轨 · 航天与轨道模拟 v{version} / StarOrbit · Space & Orbit Simulator
 作者 / Author: {app['author']}
 

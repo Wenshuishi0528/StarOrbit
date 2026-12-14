@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天宫 · 在轨拟真 | 星轨</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;color:#f4f7fc;background:#060a11;--ice:#92ddff;--shade:rgba(6,14,25,.82);--line:rgba(194,223,249,.22)}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;user-select:none}
+canvas,main,#loading{width:100%;height:100%;position:fixed;inset:0}
+canvas{cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+main{pointer-events:none;background:linear-gradient(180deg,#020815bd,transparent 15%,transparent 79%,#030913c9)}
+header,footer,section,nav,button,.tools,.actions,label,.bar{display:flex;align-items:center}
+header,footer{position:absolute;left:2.3vw;right:2.3vw;justify-content:space-between;gap:12px}
+header{top:3.8vh;align-items:flex-start}
+section{gap:17px;text-shadow:0 1px 9px #000}
+.mark{width:42px;color:var(--ice)}
+h1{font-size:clamp(20px,1.8vw,29px);margin:0 0 5px;letter-spacing:.08em;font-weight:550}
+#subtitle{color:#c4d6ea;font-size:12px;letter-spacing:.07em}
+.tools,.actions,.bar{gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.bar{gap:16px}
+.bar small{font-size:11.5px;color:#c2d1de;letter-spacing:.04em}
+button,nav,.actions,label{pointer-events:auto}
+button{cursor:pointer;justify-content:center;white-space:nowrap;border:none;background:transparent;color:#d1dce8;padding:10px 14px;border-radius:8px;font:500 13px/1.4 inherit;font-family:inherit;font-size:13px}
+nav,.actions,label,.btn{background:var(--shade);border:1px solid var(--line);backdrop-filter:blur(18px);border-radius:11px}
+.actions,nav{gap:2px;padding:4px}
+.actions button{padding:7px 14px}
+button:hover{color:white;background-color:#2b3d4d}
+button:focus-visible{outline:2px solid var(--ice)}
+button[aria-pressed=true]{color:#dbf3ff;background:#1c4761;box-shadow:inset 0 0 0 1px #5bacc758}
+#clay[aria-pressed=true],#earth[aria-pressed=true]{color:#a3e3ff;background:#0c2236}
+nav button[aria-pressed=true]{color:#091825;background:#aaebff;box-shadow:none;font-weight:650}
+nav{max-width:100%;overflow-x:auto;box-shadow:0 5px 30px #0004;scrollbar-width:thin}
+nav button{flex:1;min-width:max-content;padding-inline:10px}
+@media(min-width:951px) and (max-width:1390px){nav button{font-size:12px;padding-inline:7px}}
+
+label{padding:7px 14px;gap:10px;font-size:12px;color:#d2dce6}
+.flight-number{gap:6px}.flight-number b{font-size:12px;font-weight:500;color:#b2dbee}.flight-number input{font:600 14px system-ui;color:#ecfaff;cursor:text;width:45px;height:27px;border-radius:5px;border:1px solid #8ec6e157;background:#0e2133;text-align:center}.flight-number input[aria-invalid=true]{border-color:#ffa093}
+input{width:104px;accent-color:var(--ice);cursor:pointer;height:16px}
+footer{bottom:3.8vh;flex-direction:column;gap:16px}
+#hide,#about{font-size:12px}
+#loading{display:grid;place-content:center;background:#060a11;color:#afdefb;font-size:15px;letter-spacing:.2em}
+body.clean main{display:none}
+dialog{background:#0b1624;color:#c3d6eb;border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 100px #0008;padding:24px 32px;line-height:1.85;font-size:14px;max-width:min(500px,91vw)}
+dialog::backdrop{background:#020610a8}
+h2{font-weight:550;letter-spacing:.1em;font-size:20px;color:white;margin:0 0 12px}
+a{color:var(--ice)}
+#close{margin-left:auto}
+@media(max-width:950px){.mark,.bar small{display:none}.tools{gap:5px}header{top:2.2vh}footer{bottom:2.2vh;gap:10px}button,nav button,.actions button{padding:7px 10px;font-size:12px}nav{flex-wrap:wrap;justify-content:center}nav button{flex:none}}
+@media(max-width:680px){header{flex-direction:column;align-items:center;text-align:center;gap:10px}.actions{flex-wrap:nowrap}.tools{justify-content:center}#subtitle{font-size:10px}h1{font-size:18px}.tools button{padding:7px 6px}.tools{flex-wrap:wrap}.bar{gap:6px}nav button{padding:5px 8px}nav{max-width:430px}}
+@media(max-height:550px){.bar,.mark,#subtitle{display:none}h1{font-size:15px}header{flex-direction:row}header,footer{gap:0}section{align-self:center}button,nav button{font-size:11px;padding:5px 6px}nav{max-width:100%;flex-wrap:nowrap;justify-content:flex-start}}
+#views{display:flex;align-items:center;gap:2px}#views button:not([data-shortcut]){display:none}#viewList{cursor:pointer;padding:9px 10px;background:#162b3e;border:1px solid #ffffff18;color:#d0edfe;border-radius:8px;font-size:13px;font-family:inherit}#viewList.active{color:#071527;background:var(--ice);font-weight:600}optgroup,option{background:#0e1e2e;color:#cce6f5}#viewList:focus-visible{outline:2px solid var(--ice)}
+@media(max-width:1060px){#views button[data-shortcut=more]{display:none}}
+@media(max-width:720px){#views button[data-shortcut=close]{display:none}.bar{justify-content:center}#viewList{font-size:12px;padding:7px 6px;max-width:145px}#views button{padding-inline:8px}.bar input[type=range]{width:72px}.bar .tools{display:none}.bar label{padding:6px 10px}nav{flex-wrap:nowrap;max-width:100%}}
+</style>
+</head>
+<body>
+<canvas id="space" aria-label="可旋转和缩放的中国空间站三维模型"></canvas>
+<main>
+<header>
+<section>
+<svg class="mark" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+<g transform="rotate(-20 22 22)"><path d="M2 8h40M2 36h40M22 8v28M3 22h30M14 14v16M29 17v10"/>
+<path fill="currentColor" stroke="none" d="M2 5h16v6H2zM26 5h16v6H26zM2 33h16v6H2zM26 33h16v6H26zM7 20h18v4H7zM12 13h4v18h-4zM20 12h4v20h-4z"/></g></svg>
+<div><h1 id="title">天宫空间站</h1><div id="subtitle"></div></div>
+</section>
+<div class="tools">
+<div class="actions"><button id="real" aria-pressed="true">在轨拟真</button><button id="print" aria-pressed="false">3D 打印</button></div>
+<button class="btn" id="clay" aria-pressed="false">白模</button>
+<button class="btn" id="earth" aria-pressed="true">地球</button>
+<button class="btn" id="export">导出 GLB</button>
+<button class="btn" id="about">说明</button>
+</div>
+</header>
+<footer>
+<div class="bar"><div id="travel" hidden><label>贴合 <input type="range" id="separation" min="0" max="100" value="0" aria-label="神舟分离示意"> 分离</label></div><div id="identity"></div><small>拖动旋转　右键平移　滚轮缩放</small>
+<label>光向 <input type="range" id="light" min="-180" max="180" step="1" value="0" aria-label="太阳方位偏移"></label>
+<div class="tools"><button class="btn" id="reset" title="快捷键 R">复位</button><button class="btn" id="hide" title="按 H 或双击画面恢复操作栏">隐藏界面</button></div>
+</div>
+<nav aria-label="观察位置"><div id="views"></div><select id="viewList" aria-label="全部观察位置"></select></nav>
+</footer>
+</main>
+<dialog id="info"><h2>星轨　/　天宫</h2>
+<p>2023 年 10 月 30 日，神舟十六号撤离后，神舟十七号停靠天和前向端，天舟货运飞船停靠后向端。径向口空置。单体模式下可看各端口。巡天只在单体和分离展示中出现。</p>
+<p>选择「接合缝」，拖动滑块可查看神舟从贴合到分离时的导向板与对接环。此处只演示外形随间距的变化，行程和姿态均为估计。</p>
+<p>在拟真模式下可输入神舟船号（1 至 999），留空隐藏。改动只影响当前查看和导出的模型。天舟不显示编号。</p>
+<p>鼠标左键旋转，右键平移，滚轮缩放。触屏可以双指平移、捏合缩放。按 H 或双击画面切换界面，按 R 回到当前机位。白模暂时关闭贴图和地球，便于查看结构，不影响导出。地球与阳光用于展示，云况和翼角没有复现拍摄瞬间。</p>
+<p>导出文件以米为单位，保留当前组合和外观。打印模式保留旧版预览。实际打印请使用原有打印文件。接口与外饰细节按公开资料估形。</p>
+<p><a href="https://www.cnsa.gov.cn/n6758823/n6758838/c10426060/content.html" target="_blank" rel="noopener">绕飞实拍</a>　<a href="https://www.cnsa.gov.cn/n6758823/n6758844/n10663475/n10663546/c10654140/content.html" target="_blank" rel="noopener">对接特写</a></p>
+<small>StarOrbit v2.02 · Wenshuishi · CC BY-NC 4.0<br>云图源自 <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope / INOVE</a>，按 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 重新投影着色。</small>
+<button id="close" class="btn">返回模型</button></dialog>
+<div id="loading">正在装配天宫…</div>
+<script type="application/octet-stream" id="cloud">CLOUD_DATA</script>
+<script type="application/octet-stream" id="packed">GLB_DATA</script><script>VIEWER_JS</script>
+</body></html>

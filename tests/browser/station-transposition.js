@@ -92,6 +92,7 @@ export async function inspectStationTransposition(page, captures) {
   await by('TH_MENGTIAN').selectOption('MT');
   const solar = page.locator('[aria-controls="settings-solar"]');
   if ((await solar.getAttribute('aria-expanded')) !== 'true') await solar.click();
+  if (await by('autoTrack').isChecked()) await by('autoTrack').uncheck();
   if (await by('linkLabs').isChecked()) await by('linkLabs').uncheck();
   for (const id of ['TH_MENGTIAN', 'TH_FORWARD']) {
     await by('target').selectOption(id);
@@ -151,6 +152,8 @@ export async function inspectStationTransposition(page, captures) {
   await by('openStationArm').click();
   await by('armSelect').selectOption('TH_FORWARD');
   await by('armModePayload').click();
+  if (!(await by('armCargoManual').evaluate((el) => el.open)))
+    await by('armCargoManual').locator('summary').click();
   await by('armTraining').check();
   await by('armInstalled').click();
   await by('armPan').focus();
@@ -224,6 +227,8 @@ export async function inspectStationTransposition(page, captures) {
   await by('openStationArm').click();
   await by('armSelect').selectOption('TH_WENTIAN');
   await by('armModePayload').click();
+  if (!(await by('armCargoManual').evaluate((el) => el.open)))
+    await by('armCargoManual').locator('summary').click();
   await by('armTraining').check();
   await by('armInstalled').click();
   check(

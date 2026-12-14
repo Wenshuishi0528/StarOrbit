@@ -1,3 +1,5 @@
+import { cleanFlightNumbers, numberField, presetNumbers } from './station-flight-numbers.js';
+import { setFlightNumber } from './station-lettering.js';
 import { installGuestbook } from './guestbook.js';
 import { installStationEva } from './station-eva-launcher.js';
 import { installStationArmLauncher } from './station-arm-launcher.js';
@@ -38,6 +40,8 @@ import { Simulation } from './simulation.js';
 import * as THREE from 'three';
 import { createOrbitControls } from './camera-controls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createStationAppearance } from './station-realism.js';
+import { bindDockFaces } from './station-dock-state.js';
 import { installFlexibleWings } from './station-flexible-wings.js';
 import { applySolarCellSurface } from './station-solar-surface.js';
 import {
@@ -66,7 +70,9 @@ const $ = (id) => document.getElementById(id),
   },
   state = {
     slots: assemblyPresetSlots('full'),
+    flightNumbers: presetNumbers('full'),
     showXT: true,
+    realistic: true,
     target: 'TH_WENTIAN',
     linked: false,
     pair: true,
@@ -113,6 +119,7 @@ let sim = null;
 const modelRoot = new THREE.Group();
 scene.add(modelRoot);
 let model,
+  appearance,
   ready = false,
   playing = false,
   last = 0,
@@ -144,7 +151,8 @@ const instanceName = (id) => {
   const item = assembly.byId.get(id);
   if (!item) return '';
   if (item.type === 'TH') return coreName(id);
-  const name = t(names[item.type]),
+  const flight = state.realistic && state.flightNumbers[id];
+  const name = t(names[item.type]) + (flight ? ' SZ-' + flight : ''),
     port = t(slotNames[item.hostPort]);
   return assembly.cores.length === 1
     ? `${name} · ${port}`
@@ -187,6 +195,8 @@ function loadState() {
     if (!s) return;
     state.slots = describeAssembly(s.slots).slots;
     state.showXT = s.showXT !== false;
+    state.realistic = s.realistic !== false;
+    state.flightNumbers = cleanFlightNumbers(state.slots, s.flightNumbers);
     state.target = current
       ? s.target
       : s.target === 'TH'
@@ -206,6 +216,7 @@ function loadState() {
 }
 function renderPorts() {
   const cards = new Map();
+  const editing = $('flightNumbers')?.open;
   $('ports').replaceChildren();
   for (const core of assembly.cores) {
     const card = document.createElement('fieldset');
@@ -254,12 +265,46 @@ function renderPorts() {
     }
     sel.onchange = () => {
       state.slots = replaceAttachment(state.slots, id, sel.value);
+      delete state.flightNumbers[id];
       state.angles[id] = zeroAngles();
       applyConfig();
       fit();
       save();
     };
   }
+  // Keep the port selectors compact. The single disclosure is absent in
+  // print mode and when no Shenzhou is attached.
+  const vessels = assembly.instances.filter((ship) => ship.type === 'SZ');
+  if (!state.realistic || !vessels.length) return;
+  const panel = document.createElement('details');
+  panel.id = 'flightNumbers';
+  panel.open = !!editing;
+  const title = document.createElement('summary');
+  title.textContent = t('神舟船号');
+  panel.append(title);
+  for (const { id, hostPort, parentId } of vessels) {
+    const port = t(slotNames[hostPort]);
+    const label = assembly.cores.length > 1 ? coreName(parentId) + ' · ' + port : port;
+    const field = numberField(label, state.flightNumbers[id], (n) => {
+      if (n) state.flightNumbers[id] = n;
+      else delete state.flightNumbers[id];
+      setFlightNumber(groups[id], 'SZ', n);
+      const name = instanceName(id);
+      tags[id].el.textContent = name;
+      const option = Array.from($('target').options).find((o) => o.value === id);
+      if (option) option.textContent = name;
+      const fly = $(id).parentElement.querySelector('.port-fly');
+      if (fly) fly.setAttribute('aria-label', t('驾驶{name}', { name }));
+      save();
+    });
+    field.querySelector('input').dataset.numberPort = id;
+    panel.append(field);
+  }
+  const help = document.createElement('p');
+  help.className = 'small';
+  help.textContent = t('输入 1 至 999，留空隐藏。只改变神舟外观和标签。');
+  panel.append(help);
+  $('ports').append(panel);
 }
 function addInstance(id, type) {
   const g = templates[type].clone(true);
@@ -329,6 +374,21 @@ function commitStationTransposition({ coreId, type, signature }) {
     : move();
   return moved ? { ok: true } : { ok: false, reason: 'station-changed' };
 }
+function applyAppearance() {
+  for (const root of [...Object.values(templates), ...Object.values(groups)])
+    appearance.set(root, state.realistic);
+  $('stationReal').setAttribute('aria-pressed', String(state.realistic));
+  $('stationPrint').setAttribute('aria-pressed', String(!state.realistic));
+  if (sim?.shadowCache) sim.shadowCache.dirty = true;
+}
+for (const id of ['stationReal', 'stationPrint'])
+  $(id).onclick = () => {
+    if (!ready) return;
+    if (state.realistic === (id === 'stationReal')) return;
+    state.realistic = id === 'stationReal';
+    applyConfig();
+    save();
+  };
 function applyConfig() {
   if (!ready) return;
   sim?.eva?.beforeAssembly();
@@ -336,6 +396,7 @@ function applyConfig() {
   $('animate').textContent = t('▶ 演示自转');
   assembly = describeAssembly(state.slots);
   state.slots = assembly.slots;
+  state.flightNumbers = cleanFlightNumbers(state.slots, state.flightNumbers);
   const wanted = Object.fromEntries(assembly.instances.map((item) => [item.id, item.type]));
   if (state.showXT) wanted.freeXT = 'XT';
   for (const id of Object.keys(state.angles)) if (!wanted[id]) delete state.angles[id];
@@ -351,9 +412,13 @@ function applyConfig() {
   for (const [id, k] of Object.entries(wanted)) {
     state.angles[id] ??= zeroAngles();
     if (!groups[id]) addInstance(id, k);
+    setFlightNumber(groups[id], k, state.flightNumbers[id]);
     copyTo(groups[id], mats(meta.modules[k].matrix));
   }
-  for (const [id, M] of placementMatrices(meta, assembly, mating)) copyTo(groups[id], M);
+  for (const [id, M] of placementMatrices(meta, assembly, mating, state.realistic))
+    copyTo(groups[id], M);
+  applyAppearance();
+  bindDockFaces(new Map(Object.entries(groups)), assembly);
   renderPorts();
   for (const [id, tag] of Object.entries(tags)) tag.el.textContent = instanceName(id);
   $('showXT').checked = state.showXT;
@@ -618,15 +683,29 @@ document.querySelectorAll('[data-preset]').forEach(
     (b.onclick = () => {
       const preset = b.dataset.preset;
       state.slots = assemblyPresetSlots(preset);
+      state.flightNumbers = presetNumbers(preset);
       state.showXT = preset === 'full';
+      if (preset === 'flyby') {
+        state.angles = {};
+        state.realistic = true;
+        sim?.manual();
+        if (sim?.current?.illumination < 0.1 && !$('fillLight').checked) {
+          $('fillLight').click();
+          toast('当前在地影中，已开启辅助照明。');
+        }
+      }
       state.target = preset === 'core' ? 'TH' : 'TH_WENTIAN';
       applyConfig();
-      fit(null, [1, -1, 1.25]);
+      fit(
+        preset === 'flyby' ? 'mission' : null,
+        preset === 'flyby' ? [0, -0.043, 1] : [1, -1, 1.25]
+      );
       save();
     })
 );
 $('reset').onclick = () => {
   state.slots = assemblyPresetSlots('full');
+  state.flightNumbers = presetNumbers('full');
   state.showXT = true;
   state.target = 'TH_WENTIAN';
   state.linked = false;
@@ -796,6 +875,7 @@ async function boot() {
       }
     });
     installFlexibleWings(model);
+    appearance = createStationAppearance(model, meta);
     for (const t of Object.values(templates)) t.removeFromParent();
     loadState();
     ready = true;
@@ -898,7 +978,7 @@ async function boot() {
     sim.stationArms = installStationArmLauncher(sim);
     sim.stationTransposition = installStationTranspositionPanel(sim, { templates, meta });
     sim.eva = installStationEva(sim);
-    sim.freeFlight = installFreeFlight(sim, { templates, meta });
+    sim.freeFlight = installFreeFlight(sim, { templates, meta, appearance });
     sim.craftLights = installSpacecraftLights(sim, { t, onLanguageChange });
     sim.floatingWindows = installFloatingWindows({ t, onLanguageChange });
     sim.skyCultureControls = installSkyCultureControls(sim);

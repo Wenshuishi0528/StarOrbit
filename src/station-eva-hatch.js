@@ -74,6 +74,7 @@ export function articulateEvaHatch(site) {
     if (
       !mesh.isMesh ||
       movers.includes(mesh) ||
+      mesh.userData.movingHatchDetail ||
       mesh.parent === newDoor ||
       mesh === floor ||
       mesh === throat ||

@@ -62,7 +62,12 @@ function captureAssembly(api) {
       right: ((rig.right?.rotation.y || 0) * 180) / Math.PI,
     };
   }
-  return { slots: { ...api.state.slots }, angles };
+  return {
+    slots: { ...api.state.slots },
+    angles,
+    realistic: api.state.realistic === true,
+    flightNumbers: { ...api.state.flightNumbers },
+  };
 }
 export function installFreeFlight(sim, assets) {
   const api = sim.api;

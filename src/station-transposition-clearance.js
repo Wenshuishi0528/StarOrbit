@@ -11,6 +11,19 @@ function collect(group, reference, skip, host) {
   const inverse = reference.matrixWorld.clone().invert();
   function visit(object, collar) {
     if (!object.visible || skip(object)) return;
+    // The long plug would overlap the node with the shorter flight joint.
+    // Use the actual stationary collar. A retracted capture ring and
+    // projecting guide petals do not form part of the rigid pressure shell.
+    if (group.userData.orbital) {
+      if (
+        object.material?.name === 'UD01_structural_seat' ||
+        object.name.startsWith('UD_CAP_') ||
+        object.userData.freeFace
+      )
+        return;
+      if (object.userData.realPort) collar = 'UD_CAP_' + object.userData.realPort;
+    }
+    if (object.userData.solarDisplay && !collar) return;
     if (
       /^UD_CAP_(TH_(FORWARD|WENTIAN|MENGTIAN|AFT|LOWER)|(WT|MT)_INBOARD|(SZ|TZ)_FORWARD)$/.test(
         object.name

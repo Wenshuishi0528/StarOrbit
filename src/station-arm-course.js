@@ -17,7 +17,12 @@ export function createTrainingCourse(rig, registerPart) {
     framePoints = [],
     hull = [];
   function collect(node) {
-    if (node === root || /^ARM_(TH|WT)$|^pitch_|^roll_/.test(node.name)) return;
+    if (
+      node.userData.stationDetail ||
+      node === root ||
+      /^ARM_(TH|WT)$|^pitch_|^roll_/.test(node.name)
+    )
+      return;
     if (node.isMesh) hull.push(node);
     for (const child of node.children) collect(child);
   }

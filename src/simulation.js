@@ -656,7 +656,11 @@ export class Simulation {
       q = this.current,
       overview = this.view === 'orbit';
     if (this.environment.devicePixelRatio !== devicePixelRatio) this.environment.updatePixelRatio();
-    this.lighting.update(q, $('fillLight').checked);
+    this.lighting.update(
+      q,
+      $('fillLight').checked,
+      this.capabilities.assembly && this.api.state.realistic
+    );
     if (!q) {
       this.environment.geography.update(null, this.spaceCamera);
       this.shadowCache.update();

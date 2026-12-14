@@ -1,3 +1,4 @@
+import { cleanFlightNumbers } from './station-flight-numbers.js';
 import { normalizeGeographySettings } from './geography-settings.js';
 import { SKY_DETAIL_SOURCES, resolveSkyDetailSource } from './sky-detail-plan.js';
 import { normalizeStarChartSettings } from './star-chart-settings.js';
@@ -99,9 +100,18 @@ export function validateScene(x) {
         ['roll', 'left', 'right'].map((k) => [k, number(v[k], -180, 180)])
       );
     }
+    const flightNumbers = cleanFlightNumbers(graph.slots, a.flightNumbers);
+    if (
+      a.flightNumbers !== undefined &&
+      (!object(a.flightNumbers) ||
+        Object.keys(a.flightNumbers).length !== Object.keys(flightNumbers).length)
+    )
+      bad();
     assembly = {
+      flightNumbers,
       slots: graph.slots,
       showXT,
+      ...(a.realistic === undefined ? {} : { realistic: bool(a.realistic) }),
       target: choice(a.target, ids),
       linked: bool(a.linked),
       pair: bool(a.pair),

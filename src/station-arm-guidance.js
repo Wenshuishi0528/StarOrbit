@@ -94,7 +94,13 @@ export function clearArmSightline(end, site, obstacles) {
   ray.far -= margin;
   if (ray.far <= ray.near) return true;
   for (const mesh of obstacles) {
-    if (!mesh?.isMesh || !visibleInHierarchy(mesh) || contains(face, mesh) || ownHousing(mesh, end))
+    if (
+      !mesh?.isMesh ||
+      mesh.userData.stationDetail ||
+      !visibleInHierarchy(mesh) ||
+      contains(face, mesh) ||
+      ownHousing(mesh, end)
+    )
       continue;
     hits.length = 0;
     mesh.raycast(ray, hits);

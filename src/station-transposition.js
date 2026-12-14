@@ -1,5 +1,6 @@
 import { relocationArmBusy, relocationSignature } from './station-arm-relocation.js';
 import { Group, Matrix4, Quaternion, Vector3 } from 'three';
+import { bindDockFaces } from './station-dock-state.js';
 import { describeAssembly, laboratoryRelocation, placementMatrices } from './assembly.js';
 import { posePanels } from './free-flight-assembly.js';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
@@ -29,7 +30,7 @@ export function createStationTransposition(options) {
   const sceneRoot = new Group();
   const actual = () => sim?.api?.state;
   const branch = source === 'historical' ? 'TH' : coreId;
-  let motion, clear, lab, start, end, node, normal, sceneSignature;
+  let syncDocks, motion, clear, lab, start, end, node, normal, sceneSignature;
   let originalSignature,
     originalGroup,
     commitBlock = null,
@@ -120,12 +121,17 @@ export function createStationTransposition(options) {
     const route = laboratoryRelocation(layout.slots, branch, type);
     if (!route.ok) return block(route.reason);
     const graph = describeAssembly(layout.slots),
-      poses = placementMatrices(meta, graph);
+      orbital = templates.TH.userData.orbital,
+      poses = placementMatrices(meta, graph, undefined, orbital);
     const toLocal = poses.get(branch).clone().invert();
     start = toLocal.clone().multiply(poses.get(route.sourcePort));
     end = toLocal
       .clone()
-      .multiply(placementMatrices(meta, describeAssembly(route.slots)).get(route.destPort));
+      .multiply(
+        placementMatrices(meta, describeAssembly(route.slots), undefined, orbital).get(
+          route.destPort
+        )
+      );
     const all = new Map();
     function add(id, kind, placement) {
       const original = (source === 'current' && sim?.api?.groups?.[id]) || templates[kind];
@@ -143,6 +149,7 @@ export function createStationTransposition(options) {
     for (const entry of graph.instances)
       if (!add(entry.id, entry.type, poses.get(entry.id))) return block('invalid-configuration');
     if (layout.showXT) add('freeXT', 'XT', new Matrix4().set(...meta.modules.XT.matrix.flat()));
+    syncDocks = bindDockFaces(all, graph);
     const core = all.get(branch);
     lab = all.get(route.sourcePort);
     const neighbours = [...all.values()].filter((group) => group !== core && group !== lab);
@@ -203,6 +210,7 @@ export function createStationTransposition(options) {
         return block('obstruction', obstacle.meshes, obstacle.instanceId);
       }
     }
+    syncDocks();
     Object.assign(state, { metres: result.metres, degrees: result.degrees, progress: t });
     return { ok: true };
   }

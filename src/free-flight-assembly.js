@@ -1,7 +1,10 @@
+import { setFlightNumber } from './station-lettering.js';
+import { realDockReach } from './station-port-profile.js';
 import { flightVessel } from './free-flight-vessels.js';
 import { FREE_FLIGHT_LIMITS } from './free-flight-physics.js';
 import { Box3, Group, Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import { OBB } from 'three/addons/math/OBB.js';
+import { bindDockFaces } from './station-dock-state.js';
 import { describeAssembly, placementMatrices } from './assembly.js';
 import { VIEW_UNITS_PER_METRE } from './missions.js';
 
@@ -35,6 +38,16 @@ function collisionBoxes(module) {
   module.updateMatrixWorld(true);
   function walk(node, anchor) {
     if (!node.visible) return;
+    if (module.userData.orbital) {
+      if (
+        node.name.startsWith('UD_CAP_') ||
+        node.material?.name === 'UD01_structural_seat' ||
+        node.userData.freeFace
+      )
+        return;
+      if (node.userData.realPort) anchor = node;
+    }
+    if (node.userData.stationDetail && !anchor.userData.realPort) return;
     if (node !== module && /^(pitch_|roll_|UD_CAP_(?:TH|SZ|TZ|WT|MT|XT)_)/.test(node.name))
       anchor = node;
     if (node.isMesh) {
@@ -96,10 +109,19 @@ function makeDefinition(module, instance, hostMatrix, meta) {
   const attitude = new Quaternion().setFromRotationMatrix(
     new Matrix4().makeBasis(outward, lateral, north)
   );
-  // The authored mating planes are inside their collars. Their midpoint is
-  // the shared contact point; it exactly reproduces the assembled model.
-  const port = hostOrigin.lerp(shipOrigin, 0.5);
-  const boxCentre = new Box3().setFromObject(module).getCenter(new Vector3());
+  // On the fitted version the sleeve and visiting collar are asymmetric.
+  const port = module.userData.orbital
+    ? hostOrigin.addScaledVector(outward, realDockReach('TH', instance.hostPort) * metres)
+    : hostOrigin.lerp(shipOrigin, 0.5);
+  // Keep the centre definition from the original rig, even if a
+  // decorative detail is added or moved in a later appearance update.
+  const bounds = new Box3();
+  module.traverse((o) => {
+    if (!o.isMesh || o.userData.stationDetail) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    bounds.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+  });
+  const boxCentre = bounds.getCenter(new Vector3());
   const centre = port.clone().addScaledVector(outward, boxCentre.sub(port).dot(outward));
   return {
     id: 'ship:' + instance.id,
@@ -189,15 +211,20 @@ function touches(ship, before, after, obstacle, matePairs, limits = FREE_FLIGHT_
   return false;
 }
 
-export function createFreeFlightAssembly(templates, meta, snapshot) {
+export function createFreeFlightAssembly(templates, meta, snapshot, appearance) {
+  const fitted = appearance ? snapshot.realistic === true : templates.TH.userData.orbital;
   const graph = describeAssembly(snapshot.slots),
-    placements = placementMatrices(meta, graph);
+    placements = placementMatrices(meta, graph, undefined, fitted);
   const root = new Group(),
     fixed = new Map(),
     ships = new Map();
-  const stationBounds = new Box3();
+  const stationBounds = new Box3(),
+    modules = new Map();
   for (const instance of graph.instances) {
     const model = templates[instance.type].clone(true);
+    if (appearance && fitted !== model.userData.orbital) appearance.set(model, fitted);
+    setFlightNumber(model, instance.type, snapshot.flightNumbers?.[instance.id]);
+    modules.set(instance.id, model);
     model.name = 'flight:' + instance.id;
     model.visible = true;
     posePanels(model, instance.type, snapshot.angles?.[instance.id]);
@@ -277,6 +304,7 @@ export function createFreeFlightAssembly(templates, meta, snapshot) {
     root,
     ships,
     stationBounds,
+    syncDocks: bindDockFaces(modules, graph),
     collides,
     definitions: [...ships.values()].map((s) => s.definition),
   };

@@ -33,6 +33,7 @@
   "tests/assembly.mjs",
   "tests/station-exteriors.mjs",
   "tests/station-flexible-wings.mjs",
+  "tests/station-realism.mjs",
   "tests/station-arms.mjs",
   "tests/station-arm-frames.mjs",
   "tests/station-arm-camera-guide.mjs",

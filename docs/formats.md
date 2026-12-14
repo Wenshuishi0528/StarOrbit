@@ -1,6 +1,6 @@
 # 数据格式与本机接口
 
-适用版本 v2.00。作者 Wenshuishi。专业版接口核对日期为 2026-11-25。
+适用版本 v2.02。作者 Wenshuishi。专业版接口核对日期为 2026-11-25。
 
 ## 专业版任务与结果
 
@@ -162,6 +162,10 @@ node scripts/pro-mission.mjs lake.json lake-images.csv --images
 - 文件校验通过只表示满足当前结构约束，不证明来源真实、轨道准确或观测结果正确。导入者负责核对无对象编号的通用星历归属。
 
 ## 场景 JSON
+
+空间站的 `assembly.realistic` 可选，布尔值 true 表示在轨拟真，false 表示 3D 打印。旧场景未写该字段时保留当前外观。神十六绕飞构型保存实际接口与翼角，文件无需另存预设名。
+
+可选对象 `assembly.flightNumbers` 用装配路径映射神舟船号。键必须对应 `slots` 中值为 `SZ` 的实例，值为 1 至 999 的整数。缺少字段或未列出的神舟均不显示船号。清空时删除对应键。天舟等其他舱船不接受编号。编号只用于显示，独立飞行开始时复制当时的编号。
 
 校验入口是 `src/scene-format.js` 的 `validateScene()`；文件入口在 `src/scene-share.js`，上限 **16,000,000 bytes**。当前导出 `tiangong-scene-2`，旧版 `tiangong-scene-1` 会按中国空间站迁移且必须带有效轨道。支持旧格式不代表任何新格式都会被旧软件读取。
 

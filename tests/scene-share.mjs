@@ -74,8 +74,31 @@ const fixture = {
   orbit,
 };
 const checked = validateScene(JSON.parse(JSON.stringify(fixture)));
+assert.equal(checked.assembly.realistic, undefined);
+assert.deepEqual(checked.assembly.flightNumbers, {});
+const numbered = structuredClone(fixture);
+numbered.assembly.slots['TH_FORWARD/TH_FORWARD'] = 'SZ';
+numbered.assembly.flightNumbers = { 'TH_FORWARD/TH_FORWARD': 25 };
+assert.deepEqual(validateScene(numbered).assembly.flightNumbers, numbered.assembly.flightNumbers);
+for (const badNumber of [0, -2, 7.5, 1000, '6', true]) {
+  numbered.assembly.flightNumbers = { 'TH_FORWARD/TH_FORWARD': badNumber };
+  assert.throws(() => validateScene(numbered));
+}
+for (const id of ['TH_AFT', 'TH', 'missing']) {
+  numbered.assembly.flightNumbers = { [id]: 2 };
+  assert.throws(() => validateScene(numbered));
+}
+for (const realistic of [true, false]) {
+  const example = structuredClone(fixture);
+  example.assembly.realistic = realistic;
+  assert.equal(validateScene(example).assembly.realistic, realistic);
+}
+assert.throws(() =>
+  validateScene({ ...fixture, assembly: { ...fixture.assembly, realistic: 'false' } })
+);
 assert.deepEqual(checked, {
   ...fixture,
+  assembly: { ...fixture.assembly, flightNumbers: {} },
   environment: {
     ...fixture.environment,
     ...normalizeStarChartSettings(fixture.environment),
