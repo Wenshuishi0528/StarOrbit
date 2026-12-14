@@ -85,8 +85,8 @@
     },
     "arm": {
       "title": "机械臂 · 移动和转向",
-      "text": "在中国空间站打开「机械臂作业」。选大臂或小臂，点「手动驾驶」→「展开并驾驶」。已展开时点「进入腕端驾驶」。\n试着按住 H 向前移动，再按 Q 转动手腕。松键即停，按住 Shift 可精调。\n想让航天员乘臂？点「出舱搭载当前臂」，下一页介绍锁靴。",
-      "touchText": "在中国空间站打开「机械臂作业」。选大臂或小臂，点「手动驾驶」→「展开并驾驶」。已展开时点「进入腕端驾驶」。\n在腕部镜头里按住方向按钮移动。切到「转动」调整朝向，松开即停。\n想让航天员乘臂？点「出舱搭载当前臂」，下一页介绍锁靴。"
+      "text": "在中国空间站打开「机械臂作业」。选大臂或小臂，点「手动驾驶」→「展开并驾驶」。已展开时点「进入腕端驾驶」。\n试着按住 H 向前移动，再按 Q 转动手腕。松键即停，按住 Shift 可精调。\n想用机械臂安装仪器，可在「舱外作业」选「舱外实验」。\n想让航天员乘臂？点「出舱搭载当前臂」，下一页介绍锁靴。",
+      "touchText": "在中国空间站打开「机械臂作业」。选大臂或小臂，点「手动驾驶」→「展开并驾驶」。已展开时点「进入腕端驾驶」。\n在腕部镜头里按住方向按钮移动。切到「转动」调整朝向，松开即停。\n想用机械臂安装仪器，可在「舱外作业」选「舱外实验」。\n想让航天员乘臂？点「出舱搭载当前臂」，下一页介绍锁靴。"
     },
     "eva": {
       "title": "航天员 · 出舱和乘臂",
@@ -180,8 +180,8 @@
     },
     "arm": {
       "title": "Robotic arm · Move and turn",
-      "text": "On China Space Station, open Robotic arm operations. Choose an arm, then Manual drive → Deploy and drive. If already deployed, use Drive from wrist.\nHold H to move forward, then Q to roll the wrist. Release to stop. Hold Shift for fine control.\nWant to ride? Choose Ride this arm. The next page covers locking your boots.",
-      "touchText": "On China Space Station, open Robotic arm operations. Choose an arm, then Manual drive → Deploy and drive. If already deployed, use Drive from wrist.\nHold a direction button in the wrist view to move. Switch to rotation to turn. Release to stop.\nWant to ride? Choose Ride this arm. The next page covers locking your boots."
+      "text": "On China Space Station, open Robotic arm operations. Choose an arm, then Manual drive → Deploy and drive. If already deployed, use Drive from wrist.\nHold H to move forward, then Q to roll the wrist. Release to stop. Hold Shift for fine control.\nTo install instruments with the arm, open Exterior operations → External experiments.\nWant to ride? Choose Ride this arm. The next page covers locking your boots.",
+      "touchText": "On China Space Station, open Robotic arm operations. Choose an arm, then Manual drive → Deploy and drive. If already deployed, use Drive from wrist.\nHold a direction button in the wrist view to move. Switch to rotation to turn. Release to stop.\nTo install instruments with the arm, open Exterior operations → External experiments.\nWant to ride? Choose Ride this arm. The next page covers locking your boots."
     },
     "eva": {
       "title": "Astronaut · Spacewalk and ride",
@@ -275,8 +275,8 @@
     },
     "arm": {
       "title": "Bras robotique · Déplacer et orienter",
-      "text": "Sur la station chinoise, ouvrez Opérations du bras robotique. Choisissez un bras, puis Pilotage manuel → Déployer et piloter. Si le bras est déployé, choisissez Piloter depuis le poignet.\nMaintenez H pour avancer, puis Q pour faire pivoter le poignet. Relâchez pour arrêter. Maj permet un réglage fin.\nPour monter, choisissez Sortir sur ce bras. La page suivante explique le verrouillage des bottes.",
-      "touchText": "Sur la station chinoise, ouvrez Opérations du bras robotique. Choisissez un bras, puis Pilotage manuel → Déployer et piloter. Si le bras est déployé, choisissez Piloter depuis le poignet.\nDans la vue du poignet, maintenez un bouton de direction pour déplacer le bras. Passez en rotation pour l’orienter. Relâchez pour arrêter.\nPour monter, choisissez Sortir sur ce bras. La page suivante explique le verrouillage des bottes."
+      "text": "Sur la station chinoise, ouvrez Opérations du bras robotique. Choisissez un bras, puis Pilotage manuel → Déployer et piloter. Si le bras est déployé, choisissez Piloter depuis le poignet.\nMaintenez H pour avancer, puis Q pour faire pivoter le poignet. Relâchez pour arrêter. Maj permet un réglage fin.\nPour installer des instruments avec le bras, ouvrez Opérations extérieures → Expériences externes.\nPour monter, choisissez Sortir sur ce bras. La page suivante explique le verrouillage des bottes.",
+      "touchText": "Sur la station chinoise, ouvrez Opérations du bras robotique. Choisissez un bras, puis Pilotage manuel → Déployer et piloter. Si le bras est déployé, choisissez Piloter depuis le poignet.\nDans la vue du poignet, maintenez un bouton de direction pour déplacer le bras. Passez en rotation pour l’orienter. Relâchez pour arrêter.\nPour installer des instruments avec le bras, ouvrez Opérations extérieures → Expériences externes.\nPour monter, choisissez Sortir sur ce bras. La page suivante explique le verrouillage des bottes."
     },
     "eva": {
       "title": "Astronaute · Sortie et embarquement",
@@ -370,8 +370,8 @@
     },
     "arm": {
       "title": "Манипулятор · Движение и поворот",
-      "text": "На китайской станции откройте «Работа с манипулятором». Выберите манипулятор, затем «Ручное управление» → «Развернуть и управлять». Если он развёрнут, нажмите «Управлять с запястья».\nУдерживайте H для движения вперёд, затем Q для вращения запястья. Отпустите для остановки. Shift включает точное управление.\nДля посадки выберите «Выйти на этот манипулятор». Фиксация ботинок описана на следующей странице.",
-      "touchText": "На китайской станции откройте «Работа с манипулятором». Выберите манипулятор, затем «Ручное управление» → «Развернуть и управлять». Если он развёрнут, нажмите «Управлять с запястья».\nВ виде с запястья удерживайте кнопку направления. Перейдите к вращению, чтобы изменить ориентацию. Отпустите для остановки.\nДля посадки выберите «Выйти на этот манипулятор». Фиксация ботинок описана на следующей странице."
+      "text": "На китайской станции откройте «Работа с манипулятором». Выберите манипулятор, затем «Ручное управление» → «Развернуть и управлять». Если он развёрнут, нажмите «Управлять с запястья».\nУдерживайте H для движения вперёд, затем Q для вращения запястья. Отпустите для остановки. Shift включает точное управление.\nДля установки приборов манипулятором откройте «Внешние работы → Внешние эксперименты».\nДля посадки выберите «Выйти на этот манипулятор». Фиксация ботинок описана на следующей странице.",
+      "touchText": "На китайской станции откройте «Работа с манипулятором». Выберите манипулятор, затем «Ручное управление» → «Развернуть и управлять». Если он развёрнут, нажмите «Управлять с запястья».\nВ виде с запястья удерживайте кнопку направления. Перейдите к вращению, чтобы изменить ориентацию. Отпустите для остановки.\nДля установки приборов манипулятором откройте «Внешние работы → Внешние эксперименты».\nДля посадки выберите «Выйти на этот манипулятор». Фиксация ботинок описана на следующей странице."
     },
     "eva": {
       "title": "Космонавт · Выход и посадка",

@@ -39,6 +39,8 @@ export default [
         __TELEMETRY_WORKLET_SOURCE__: 'readonly',
         __CITY_TERRAIN_WORKER__: 'readonly',
         __ELEVATION_WORKER__: 'readonly',
+        __PAYLOAD_STYLE__: 'readonly',
+        __PAYLOAD_WORKER__: 'readonly',
         __VIIRS_TRIAL__: 'readonly',
       },
     },

@@ -1,5 +1,11 @@
 # Changelog / 更新记录
 
+## v2.03 · 2026-12-14
+
+普通版新增舱外实验。通过梦天货物气闸和机械臂安装、换位或回收 14 类教学仪器。可回放材料温度、遮挡、供电和传感器读数，做工况对照并导出 CSV 与 JSON。检查了抓取与避碰、热电响应、缺测和场景恢复。[操作](使用说明.md#舱外实验) · [模型边界](docs/payload-physics.md)
+
+External experiments in the standard edition now support robotic installation, relocation and retrieval of 14 instrument types. Compare simulated thermal, power and sensor responses across runs, replay the results and export CSV or JSON. Checks cover arm clearance, power and thermal response, missing samples and scene recovery.
+
 ## v2.02 · 2026-12-14
 
 中国空间站可切换在轨拟真与原打印外观，支持神十六绕飞构型和自定义神舟船号。重建对接机构、翼根和三角主梁，恢复巡天十字翼，补上神舟轨道舱侧门。对照布局图核查了问天气闸舱的 9＋5 个载荷接口，并检查了太阳翼转动间隙。[模型依据](docs/station-realism.md)

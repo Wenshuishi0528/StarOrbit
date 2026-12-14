@@ -1,4 +1,6 @@
 {
+  "舱外实验": "External experiments",
+  "实验工作台载入失败。": "Unable to load the experiment workspace.",
   "神舟船号": "Shenzhou flight numbers",
   "输入 1 至 999，留空隐藏。只改变神舟外观和标签。": "Enter 1 to 999 or leave blank to hide. Only the markings and labels change.",
   "当前在地影中，已开启辅助照明。": "In eclipse. Auxiliary lighting is now on.",

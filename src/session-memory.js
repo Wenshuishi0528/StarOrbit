@@ -140,6 +140,7 @@ export async function installSessionMemory(sim, assembly) {
       resetting ||
       sim.helpExampleActive ||
       sim.freeFlight?.active ||
+      sim.payloadLab?.active ||
       sim.stationArms?.active ||
       sim.eva?.active ||
       sim.stationTransposition?.active ||

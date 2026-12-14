@@ -1,4 +1,6 @@
 {
+  "舱外实验": "Expériences externes",
+  "实验工作台载入失败。": "Impossible de charger le laboratoire.",
   "神舟船号": "Numéros de vol Shenzhou",
   "输入 1 至 999，留空隐藏。只改变神舟外观和标签。": "Entrez un nombre de 1 à 999 ou laissez vide pour masquer le numéro. Seuls le marquage et les libellés changent.",
   "当前在地影中，已开启辅助照明。": "La station est dans l’ombre. Éclairage auxiliaire activé.",

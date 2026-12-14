@@ -1,3 +1,4 @@
+import { readLab } from './payload-catalog.js';
 import { cleanFlightNumbers } from './station-flight-numbers.js';
 import { normalizeGeographySettings } from './geography-settings.js';
 import { SKY_DETAIL_SOURCES, resolveSkyDetailSource } from './sky-detail-plan.js';
@@ -110,6 +111,7 @@ export function validateScene(x) {
     assembly = {
       flightNumbers,
       slots: graph.slots,
+      ...(a.lab === undefined ? {} : { lab: readLab(a.lab, graph.slots, true) }),
       showXT,
       ...(a.realistic === undefined ? {} : { realistic: bool(a.realistic) }),
       target: choice(a.target, ids),

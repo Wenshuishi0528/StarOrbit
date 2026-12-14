@@ -1,5 +1,7 @@
 # 星轨维护与交接 / StarOrbit handoff
 
+v2.03 普通版新增[舱外实验](使用说明.md#舱外实验)。入口在舱体组合的舱外作业组。仪器安装、转运、仿真和记录格式见[模型说明](docs/payload-physics.md)及[验收范围](docs/verification.md)。
+
 v2.02 更新天和、问天和梦天的三角主梁，恢复巡天十字翼，重建神舟轨道舱门，核对问天舱外接口。[资料辨析与复现](docs/station-realism.md)
 
 v2.01 为中国空间站增加可切换的在轨外观和神十六绕飞预设，沿用现有装配图与打印源件。[参考和构建](docs/station-realism.md) · [验证](docs/verification.md)

@@ -1,0 +1,743 @@
+#payloadLab .pl-replay {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #d8e4ea;
+}
+#payloadLab .pl-replay small {
+  display: block;
+}
+#payloadLab input[type='checkbox'] {
+  width: 16px;
+  flex-shrink: 0;
+  accent-color: var(--pl-accent);
+}
+#payloadLab .pl-sample {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 5px;
+  background: #061421c9;
+  color: #f5fbff;
+  font:
+    12px/1.3 Consolas,
+    monospace;
+  padding: 3px 5px;
+  pointer-events: none;
+}
+#payloadLab .pl-reticle {
+  position: absolute;
+  top: 82px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #657f94aa;
+  background: #041322df;
+  pointer-events: none;
+  font:
+    12px/1.65 Consolas,
+    monospace;
+  color: #ffcf8b;
+}
+#payloadLab .pl-reticle.ready {
+  color: var(--pl-accent);
+}
+#payloadLab .pl-cross {
+  width: 66px;
+  height: 66px;
+  border: 1px solid #6994b1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(#6890a5, #6890a5) no-repeat center/1px 100%,
+    linear-gradient(#6890a5, #6890a5) no-repeat center/100% 1px,
+    radial-gradient(transparent 38%, #76a5bb 40%, transparent 42%);
+}
+#pl-cross {
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #091726;
+}
+#payloadLab {
+  --pl-line: #273e50;
+  --pl-muted: #9cb3c4;
+  --pl-accent: #6adfcd;
+  --pl-blue: #93d7ff;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  color-scheme: dark;
+  color: #e8f3fc;
+  background: #08111b;
+  font:
+    14px/1.52 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+#payloadLab[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#payloadLab * {
+  box-sizing: border-box;
+}
+#payloadLab [hidden] {
+  display: none !important;
+}
+#payloadLab .pl-header,
+#payloadLab .pl-brand,
+#payloadLab nav,
+#payloadLab h3,
+#payloadLab .pl-row,
+#payloadLab .pl-choice,
+#payloadLab .pl-chart-header,
+#payloadLab .pl-controls,
+#payloadLab .pl-chart-list,
+#payloadLab .pl-spec,
+#payloadLab .pl-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+#payloadLab .pl-header {
+  padding: 12px 21px;
+  border-bottom: 1px solid var(--pl-line);
+  background: linear-gradient(120deg, #132433, #0c1722);
+}
+#payloadLab .pl-brand {
+  gap: 11px;
+  color: var(--pl-accent);
+  line-height: 1.15;
+}
+#payloadLab h2 {
+  font-size: 18px;
+  margin: 0;
+  color: white;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+#payloadLab .pl-brand small {
+  font: 10px monospace;
+  letter-spacing: 0.13em;
+  color: #a7c0d1;
+}
+#payloadLab button,
+#payloadLab select,
+#payloadLab input,
+#payloadLab textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  background: #142738;
+  border: 1px solid #355165;
+  border-radius: 7px;
+  box-shadow: none;
+  padding: 8px 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#payloadLab button,
+#payloadLab select {
+  cursor: pointer;
+  transition:
+    background 0.16s,
+    border-color 0.16s;
+}
+#payloadLab button:hover:enabled,
+#payloadLab select:hover:enabled {
+  background: #203e56;
+  border-color: #5399b6;
+}
+#payloadLab button:disabled {
+  opacity: 0.39;
+  cursor: default;
+}
+#payloadLab :focus-visible {
+  outline: 2px solid var(--pl-blue);
+  outline-offset: 2px;
+}
+#payloadLab button.chosen {
+  color: var(--pl-accent);
+  border-color: #4daea9;
+  background: #173d42;
+}
+#payloadLab button.primary {
+  background: var(--pl-accent);
+  border-color: transparent;
+  color: #042528;
+  padding: 11px 7px;
+  font-weight: 700;
+  font-size: 15px;
+}
+#payloadLab button.primary:enabled:hover {
+  background: #99f7e8;
+  color: #071c1f;
+}
+#payloadLab .pl-header button {
+  width: auto;
+  white-space: nowrap;
+}
+#payloadLab nav {
+  gap: 5px;
+}
+#payloadLab nav button {
+  padding: 9px 15px;
+  background: none;
+  border-color: transparent;
+  color: #afc3d4;
+}
+#payloadLab nav small {
+  font: 12px monospace;
+  color: inherit;
+  opacity: 0.78;
+}
+#payloadLab small,
+#payloadLab p,
+#payloadLab .pl-legend {
+  color: var(--pl-muted);
+  font-size: 12px;
+}
+#payloadLab p {
+  margin: 0;
+  line-height: 1.65;
+}
+#payloadLab .pl-body {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(260px, 21vw, 336px) minmax(0, 1fr) clamp(262px, 21vw, 336px);
+}
+#payloadLab .pl-sidebar {
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: #0b1621;
+  min-height: 0;
+}
+#pl-left {
+  border-right: 1px solid var(--pl-line);
+}
+#pl-right {
+  border-left: 1px solid var(--pl-line);
+}
+#payloadLab section,
+#payloadLab details {
+  display: grid;
+  align-content: start;
+  gap: 13px;
+  border: 1px solid var(--pl-line);
+  background: #101e2b;
+  border-radius: 12px;
+  padding: 15px;
+  min-width: 0;
+}
+#payloadLab details {
+  display: block;
+}
+#payloadLab details[open] > * + * {
+  margin-top: 12px;
+}
+#payloadLab summary {
+  cursor: pointer;
+  color: #ccdde9;
+  font-size: 14px;
+  font-weight: 600;
+}
+#payloadLab h3,
+#payloadLab h4 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  font-weight: 620;
+  color: #f1f8ff;
+}
+#payloadLab h3 small {
+  color: var(--pl-blue);
+  font-weight: 500;
+}
+#payloadLab h4 {
+  font-size: 12px;
+  color: var(--pl-muted);
+  font-weight: 500;
+  margin-top: 4px;
+}
+#payloadLab .pl-choice {
+  gap: 4px;
+}
+#payloadLab .pl-choice button {
+  flex: 1;
+  padding: 7px 3px;
+  font-size: 13px;
+}
+#payloadLab .pl-row {
+  font-size: 13px;
+  color: #a7bece;
+  line-height: 1.45;
+}
+#payloadLab .pl-row b {
+  color: #e5f1ff;
+  font-weight: 550;
+  text-align: right;
+}
+#payloadLab .pl-spec {
+  font:
+    12px/1.4 Consolas,
+    monospace;
+  color: var(--pl-blue);
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#payloadLab .pl-spec b {
+  font-weight: 400;
+}
+#payloadLab .pl-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 5px;
+}
+#payloadLab .pl-grid button {
+  position: relative;
+  border: 1px solid #3e6682;
+  color: #b0d8f6;
+  background: #152c40;
+  padding: 13px 2px;
+  font:
+    14px/1.3 Consolas,
+    monospace;
+}
+#payloadLab .pl-grid button.used {
+  background: #193f40;
+  color: var(--pl-accent);
+}
+#payloadLab .pl-grid button.chosen {
+  background: #423724;
+  border-color: #ffbe68;
+  color: #ffcf91;
+}
+#payloadLab .pl-grid small {
+  color: inherit;
+  font-size: 10px;
+}
+#payloadLab .pl-legend {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#payloadLab .pl-legend span:nth-child(2),
+#payloadLab .pl-good {
+  color: var(--pl-accent);
+}
+#payloadLab .pl-legend span:last-child,
+#payloadLab .pl-warning,
+#pl-problem {
+  color: #ffce87;
+}
+#payloadLab .pl-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+#payloadLab label {
+  display: grid;
+  margin: 0;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--pl-muted);
+  min-width: 0;
+  align-content: end;
+}
+#payloadLab input,
+#payloadLab textarea,
+#payloadLab select {
+  background: #0a1723;
+  line-height: 1.35;
+  font-size: 14px;
+  color: #e4f2ff;
+}
+#payloadLab textarea {
+  resize: vertical;
+}
+#payloadLab .pl-route {
+  display: grid;
+  gap: 15px;
+  font-size: 13px;
+}
+#payloadLab .pl-route div {
+  padding-left: 21px;
+  position: relative;
+}
+#payloadLab .pl-route div::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid #71b9ec;
+}
+#payloadLab .pl-route div + div::before {
+  border-color: var(--pl-accent);
+}
+#payloadLab .pl-route div + div::after {
+  content: '';
+  position: absolute;
+  top: -18px;
+  left: 6px;
+  height: 20px;
+  border-left: 1px dashed #88a6bc;
+}
+#payloadLab .pl-entry {
+  display: grid;
+  text-align: left;
+  padding: 7px 10px;
+  gap: 2px;
+}
+#payloadLab progress {
+  accent-color: var(--pl-accent);
+  width: 100%;
+  height: 8px;
+}
+#payloadLab .pl-slider {
+  grid-template-columns: 44px minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 4px;
+}
+#payloadLab input[type='range'] {
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--pl-accent);
+  border: none;
+}
+#payloadLab .pl-stage-name {
+  font-size: 19px;
+  color: var(--pl-accent);
+}
+#pl-tel,
+#pl-readings,
+#pl-supply,
+#payloadLab .pl-events {
+  display: grid;
+  gap: 9px;
+}
+#pl-value strong {
+  font-size: clamp(20px, 2.2vw, 35px);
+  font-weight: 500;
+  color: var(--pl-accent);
+}
+#pl-value small {
+  color: #adc8d6;
+}
+#payloadLab .pl-events {
+  max-height: 170px;
+  overflow: auto;
+  font-size: 12px;
+}
+#payloadLab .pl-middle {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+#pl-viewport {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  background: radial-gradient(ellipse at 40% 38%, #23405a, #0d1a2a 73%, #080f1a);
+}
+#pl-viewport > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  outline: none;
+}
+#pl-cameras,
+#pl-marker,
+#pl-notice,
+#pl-overlay .pl-field {
+  position: absolute;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid #41607688;
+  background: #071523d9;
+  backdrop-filter: blur(12px);
+  color: #ddf1ff;
+}
+#pl-cameras {
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 96%;
+  width: max-content;
+}
+#payloadLab #pl-cameras button {
+  font-size: 12px;
+  width: auto;
+  white-space: nowrap;
+  flex: auto;
+  padding: 6px 12px;
+  background: transparent;
+  border-color: transparent;
+}
+#payloadLab #pl-cameras button.chosen {
+  background: #214054;
+  color: #b7edff;
+}
+#pl-marker {
+  bottom: 17px;
+  left: 17px;
+  font-size: 12px;
+  padding: 8px 11px;
+  pointer-events: none;
+}
+#pl-marker:not(:empty)::before {
+  content: '';
+  display: inline-block;
+  vertical-align: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pl-accent);
+  margin-right: 8px;
+}
+#pl-marker:empty {
+  display: none;
+}
+#pl-notice {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 74px;
+  padding: 9px 16px;
+  width: max-content;
+  max-width: 90%;
+  text-align: center;
+  color: #ffe1a9;
+  border-color: #a28153;
+}
+#pl-overlay .pl-field {
+  bottom: 15px;
+  right: 15px;
+  width: 148px;
+  display: grid;
+  gap: 4px;
+}
+#payloadLab #pl-overlay select {
+  font-size: 12px;
+  padding: 4px;
+}
+#payloadLab #pl-overlay .pl-row {
+  font-size: 11px;
+}
+#payloadLab .pl-scale {
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #3149ae, #189adb, #46e9cc, #ffda6e, #fc6252);
+}
+#pl-graph {
+  padding: 14px 18px;
+  background: #0b1824;
+  border-top: 1px solid #2d4a5e;
+  display: grid;
+  gap: 8px;
+}
+#payloadLab .pl-chart-header {
+  flex-wrap: wrap;
+  gap: 3px;
+}
+#payloadLab .pl-chart-list {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  font-size: 12px;
+  gap: 4px 16px;
+}
+#payloadLab .pl-chart-list b {
+  display: inline-block;
+  min-width: 48px;
+  color: white;
+  font-weight: 500;
+}
+#payloadLab .pl-trace {
+  position: relative;
+  height: clamp(120px, 20vh, 300px);
+}
+#pl-chart {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+#pl-cursor {
+  position: absolute;
+  pointer-events: none;
+  top: 8px;
+  bottom: 26px;
+  border-left: 1px dashed #d2f7ff;
+}
+#payloadLab .pl-controls button,
+#payloadLab .pl-controls select {
+  flex-shrink: 0;
+  font-size: 12px;
+  width: auto;
+  padding: 6px 9px;
+  white-space: nowrap;
+}
+#payloadLab .pl-controls label {
+  min-width: 78px;
+}
+#payloadLab .pl-controls time {
+  font:
+    12px Consolas,
+    monospace;
+  white-space: nowrap;
+}
+@media (max-width: 1120px) {
+  #payloadLab .pl-body {
+    grid-template-columns: 233px minmax(0, 1fr) 239px;
+  }
+  #payloadLab .pl-sidebar {
+    padding: 10px 8px;
+  }
+  #payloadLab section,
+  #payloadLab details {
+    padding: 11px;
+    gap: 10px;
+  }
+  #payloadLab #pl-cameras button {
+    padding: 6px;
+  }
+  #payloadLab nav button {
+    padding: 7px 9px;
+  }
+  #payloadLab .pl-brand small {
+    display: none;
+  }
+  #pl-graph {
+    padding: 10px;
+    gap: 5px;
+  }
+}
+@media (max-width: 930px), (max-height: 590px) {
+  #payloadLab .pl-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: max-content max-content;
+    overflow: auto;
+    align-content: start;
+  }
+  #payloadLab .pl-middle {
+    grid-column: 1/-1;
+    grid-row: 1;
+    grid-template-rows: clamp(280px, 52vh, 520px) auto;
+  }
+  #payloadLab[data-tab='analysis'] .pl-middle {
+    grid-template-rows: clamp(255px, 40vh, 460px) auto;
+  }
+  #payloadLab .pl-sidebar {
+    overflow: visible;
+  }
+  #payloadLab .pl-header {
+    padding: 9px;
+    flex-wrap: wrap;
+  }
+  #payloadLab h2 {
+    font-size: 15px;
+  }
+  #payloadLab .pl-brand svg {
+    width: 25px;
+    height: 25px;
+  }
+  #payloadLab nav small {
+    display: none;
+  }
+}
+@media (max-width: 660px) {
+  #payloadLab.pl-running #pl-left {
+    display: none;
+  }
+  #payloadLab .pl-reticle {
+    top: 52px;
+    right: 9px;
+    padding: 4px 6px;
+    transform: scale(0.83);
+    transform-origin: right top;
+  }
+  #payloadLab nav {
+    order: 3;
+    width: 100%;
+  }
+  #payloadLab nav button {
+    flex: 1;
+    white-space: normal;
+    padding: 5px 3px;
+    font-size: 12px;
+  }
+  #payloadLab .pl-exit {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  #payloadLab .pl-body {
+    display: flex;
+    flex-direction: column;
+  }
+  #payloadLab .pl-middle {
+    order: -1;
+    flex: none;
+  }
+  #payloadLab .pl-sidebar {
+    flex: none;
+  }
+  #payloadLab .pl-sidebar {
+    padding: 8px 12px;
+    border: none;
+  }
+  #pl-marker {
+    left: 8px;
+    bottom: 9px;
+    font-size: 10px;
+    padding: 6px;
+  }
+  #pl-overlay .pl-field {
+    right: 8px;
+    bottom: 9px;
+    width: 116px;
+  }
+  #payloadLab .pl-controls {
+    gap: 5px;
+  }
+  #payloadLab .pl-controls time {
+    font-size: 10px;
+  }
+  #payloadLab #pl-cameras button {
+    white-space: normal;
+    padding: 4px;
+  }
+  #payloadLab .pl-trace {
+    height: 140px;
+  }
+}

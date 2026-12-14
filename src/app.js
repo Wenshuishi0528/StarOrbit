@@ -32,6 +32,8 @@ import { MusicPlayer } from './music-player.js';
 import { missionLibrary } from './mission-library.js';
 import { t, initLanguage, languageReady, onLanguageChange, setText, getLanguage } from './i18n.js';
 import { installSidebar } from './sidebar.js';
+import { readLab, validateDevices } from './payload-catalog.js';
+import { installPayloadLab } from './payload-launcher.js';
 import { installSceneShare } from './scene-share.js';
 import { installSessionMemory } from './session-memory.js';
 import { MissionController } from './mission-controller.js';
@@ -196,6 +198,7 @@ function loadState() {
     state.slots = describeAssembly(s.slots).slots;
     state.showXT = s.showXT !== false;
     state.realistic = s.realistic !== false;
+    if (s.lab) state.lab = readLab(s.lab, state.slots);
     state.flightNumbers = cleanFlightNumbers(state.slots, s.flightNumbers);
     state.target = current
       ? s.target
@@ -363,6 +366,7 @@ function commitStationTransposition({ coreId, type, signature }) {
     groups[to].name = 'instance_' + to;
     tags[to].el.dataset.instance = to;
     if (state.target === from) state.target = to;
+    for (const p of state.lab?.devices || []) if (p.owner === from) p.owner = to;
     applyConfig();
     // A confirmed transfer must reach disk in the same event as its arm
     // equipment. The preview owns the screen, so session autosave is suspended.
@@ -417,7 +421,9 @@ function applyConfig() {
   }
   for (const [id, M] of placementMatrices(meta, assembly, mating, state.realistic))
     copyTo(groups[id], M);
+  if (state.lab) state.lab.devices = validateDevices(state.lab.devices, state.slots);
   applyAppearance();
+  sim?.payloadLab?.rebuild();
   bindDockFaces(new Map(Object.entries(groups)), assembly);
   renderPorts();
   for (const [id, tag] of Object.entries(tags)) tag.el.textContent = instanceName(id);
@@ -745,6 +751,12 @@ const stationTagPlacer = createSpacecraftLabelPlacer({ stage, root: document });
 //   tick：该视图自行绘制，需要时用 advanceClock 推进时间。
 const frameOwners = [
   {
+    active: () => sim?.payloadLab?.active,
+    holdsClock: true,
+    ownsStage: true,
+    tick: (wall, dt) => sim.payloadLab.tick(wall, dt),
+  },
+  {
     active: () => sim?.eva?.active,
     tick(wall, dt) {
       // Orbit, Earth and illumination follow the main clock. Proximity
@@ -934,6 +946,7 @@ async function boot() {
       },
     });
     installSceneShare(sim, (next) => {
+      delete state.lab;
       Object.assign(state, next);
       applyConfig();
       save();
@@ -977,6 +990,49 @@ async function boot() {
     sim.cameraFocus.resetAnchor();
     sim.stationArms = installStationArmLauncher(sim);
     sim.stationTransposition = installStationTranspositionPanel(sim, { templates, meta });
+    sim.payloadLab = installPayloadLab(sim, {
+      saveAssembly,
+      createStation() {
+        const model = new THREE.Group(),
+          scene = new THREE.Scene(),
+          groups = {},
+          rig = {},
+          types = {};
+        scene.add(model);
+        const placements = placementMatrices(meta, assembly, mating, true);
+        for (const { id, type } of assembly.instances) {
+          const g = (groups[id] = templates[type].clone(true));
+          types[id] = type;
+          model.add(g);
+          appearance.set(g, true);
+          copyTo(g, placements.get(id));
+          const r = (rig[id] = {
+            roll: g.getObjectByName('roll_' + type),
+            left: g.getObjectByName('pitch_' + type + '_L'),
+            right: g.getObjectByName('pitch_' + type + '_R'),
+          });
+          for (const key in r)
+            if (r[key])
+              r[key].rotation[key === 'roll' ? 'x' : 'y'] = THREE.MathUtils.degToRad(
+                state.angles[id][key]
+              );
+          setFlightNumber(g, type, state.flightNumbers[id]);
+        }
+        bindDockFaces(new Map(Object.entries(groups)), assembly);
+        model.updateMatrixWorld(true);
+        return {
+          scene,
+          model,
+          modelRoot: model,
+          groups,
+          types,
+          rig,
+          state: structuredClone(state),
+          meta,
+          instanceName,
+        };
+      },
+    });
     sim.eva = installStationEva(sim);
     sim.freeFlight = installFreeFlight(sim, { templates, meta, appearance });
     sim.craftLights = installSpacecraftLights(sim, { t, onLanguageChange });

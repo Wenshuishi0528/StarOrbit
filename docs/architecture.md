@@ -1,6 +1,6 @@
 # 系统架构与状态边界
 
-适用版本 v2.02。作者 Wenshuishi。
+适用版本 v2.03。作者 Wenshuishi。
 
 本页说明当前源码的模块关系、状态归属和修改时需要保留的边界，按子系统组织。具体能力见[产品范围](product-scope.md)，字段见[数据格式与本机接口](formats.md)，操作见[使用手册](../使用说明.md)，执行结果见[验证指南](verification.md)。这里的结构描述不代表某一批已经完成运行验收。
 
@@ -83,6 +83,15 @@ Giuffrida 等为 Φ-Sat-1 的 CloudScout 云量分类器做了板级测试。输
 | 本机服务和分发 | `scripts/serve.py`、`build.mjs`、`scripts/package-portable.py`、`macos/Launcher.swift` | 服务工作根目录、构建方式、入口重定向、启动器引用和发布证据 |
 
 源码路径均相对于源码仓库。便携包不包含完整源码；可查阅固定公开基线的 [app.js](https://github.com/Wenshuishi0528/StarOrbit/blob/5ed3d96b52db26f5e9500430eec3a67a32d14f35/src/app.js)、[Simulation](https://github.com/Wenshuishi0528/StarOrbit/blob/5ed3d96b52db26f5e9500430eec3a67a32d14f35/src/simulation.js)、[Environment](https://github.com/Wenshuishi0528/StarOrbit/blob/5ed3d96b52db26f5e9500430eec3a67a32d14f35/src/environment.js)。这些固定链接只对应其历史提交，当前结构以工作副本为准。
+
+### 舱外实验
+
+普通版由 `payload-launcher.js` 登记主循环占用及舱外工作区互斥。仅已有仪器时随装配载入载荷模型。工作台、机械臂求解和计算线程代码随首次进入载入。工作台复制当前组合的拟真模板，采用主场景装配矩阵和太阳翼瞬时转角，暂停主时钟，通过独立相机和绘图上下文显示。关闭时终止计算、撤销未完成的操作、释放临时几何和图形资源。学习用机械臂姿态与此处的搬运路径各自保存状态。
+
+- `station-lab-platforms.js` 同时定义外部结构与接收面矩阵，本地坐标沿用每米 5 单位。`payload-catalog.js` 验证实例路径、设备 ID、安装位、配置与转运曲线。已装仪器随舱转位，打印外观隐藏附加设备。
+- `payload-operation.js` 从气闸、抓取、对位到回收按仿真时间推进。`payload-arm.js` 使用现有臂骨架和关节约束求逆解，从已换基的预备姿态出发。`payload-arm-clearance.js` 用有限圆柱、定向包围盒和杆件模型复核离散路径。锁定及松爪完成后才提交装配。
+- `payload-snapshot.js` 提取机械臂规划与热电模拟共用的舱体包络、按实际两半翼面拆开的电池毯、邻近载荷、站体系传感器位置和朝向。`payload-worker.js` 在独立线程调用轨道、日照遮挡和[电热环境求解](payload-physics.md)，无需从帧缓冲读取颜色。三工况比较共享起点、几何和随机种子。
+- `payload-science.js` 管理时刻、通道、对照、回放及导出。快照包含完整装配角度，仿真步长和显示倍速分别控制。场景中只写入必要配置和上次转运激励，时序结果通过专用导出保留。
 
 ## 启动、按需加载与主循环
 

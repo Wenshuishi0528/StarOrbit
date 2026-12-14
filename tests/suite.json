@@ -1,4 +1,9 @@
 [
+  "tests/payload-model.mjs",
+  "tests/payload-arm.mjs",
+  "tests/payload-physics.mjs",
+  "tests/payload-environment.mjs",
+  "tests/payload-lab.mjs",
   "tests/guestbook-service.mjs",
   "tests/pro-access.mjs",
   "tests/pro-observation-run.mjs",

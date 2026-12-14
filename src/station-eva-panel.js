@@ -98,7 +98,12 @@ export function installEvaPanel(sim, handlers) {
     document.getElementById('openStationArm') || document.getElementById('openXuntian');
   anchor.before(group);
   group.append(title, buttons);
-  for (const name of ['openStationArm', 'parkStationArms', 'openStationTransposition']) {
+  for (const name of [
+    'openStationArm',
+    'parkStationArms',
+    'openStationTransposition',
+    'openPayloadLab',
+  ]) {
     const b = document.getElementById(name);
     if (b) buttons.append(b);
   }

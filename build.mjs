@@ -118,7 +118,18 @@ const elevationWorker = await build({
   platform: 'browser',
   legalComments: 'none',
 });
+const payloadWorker = await build({
+  entryPoints: ['src/payload-worker.js'],
+  bundle: true,
+  format: 'iife',
+  minify: true,
+  write: false,
+  platform: 'browser',
+  legalComments: 'none',
+});
 const appDefine = {
+  __PAYLOAD_STYLE__: JSON.stringify(fs.readFileSync('src/payload.css', 'utf8')),
+  __PAYLOAD_WORKER__: JSON.stringify(payloadWorker.outputFiles[0].text),
   __GROUND_PATCH_WORKER__: JSON.stringify(groundWorker.outputFiles[0].text),
   __STATION_EVA_PANEL__: JSON.stringify(fs.readFileSync('src/station-eva.html', 'utf8')),
   __STATION_EVA_STYLE__: JSON.stringify(fs.readFileSync('src/station-eva.css', 'utf8')),

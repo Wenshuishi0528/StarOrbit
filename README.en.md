@@ -6,9 +6,11 @@
 
 [**Launch in your browser**](https://wenshuishi0528.github.io/StarOrbit/) · [Download a published portable release](https://github.com/Wenshuishi0528/StarOrbit/releases/latest) · [User manual (Chinese)](使用说明.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
-**Author: Wenshuishi · Current source: v2.02 · Original content: [CC BY-NC 4.0](LICENSING.md)**
+**Author: Wenshuishi · Current source: v2.03 · Original content: [CC BY-NC 4.0](LICENSING.md)**
 
-**New in v2.02** · Switch between the orbital and 3D print models of Tiangong. Explore the October 2023 configuration, triangular solar array masts, the cross-shaped Xuntian arrays and the Shenzhou orbital module hatch. [References and modeling decisions](docs/station-realism.md)
+**New in v2.03** · Transfer instruments from the Mengtian airlock, place them on either lab module and compare simulated thermal, power and sensor data over an orbit. [Experiment guide in Chinese](使用说明.md#舱外实验)
+
+**Tiangong** · Switch between the orbital and 3D print models of Tiangong. Explore the October 2023 configuration, triangular solar array masts, the cross-shaped Xuntian arrays and the Shenzhou orbital module hatch. [References and modeling decisions](docs/station-realism.md)
 
 **Roman’s first images.** Open the Roman gallery in the sky image browser and choose the Orion Nebula (M42) to compare it with the same field in DSS. The portable edition includes six WFI mosaics and the Beta Carinae coronagraph movie. [Images, astrometry and credits](assets/roman/README.md)
 
